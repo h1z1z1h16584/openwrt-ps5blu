@@ -11,6 +11,7 @@ const CONFIG = 'ps5blu';
 const SECTION = 'main';
 const PAYLOAD_DIR = '/etc/ps5-blu-point/payloads';
 const PROJECT_URL = 'https://github.com/ssfly33/openwrt-ps5blu';
+const PLUGIN_RELEASES_URL = PROJECT_URL + '/releases';
 const PS5BLU_URL = 'https://github.com/Gl0ttis/ps5-blu-point';
 const ELFLDR_URL = 'https://github.com/ps5-payload-dev/elfldr';
 const PLDMGR_URL = 'https://github.com/itsPLK/ps5-payload-manager';
@@ -72,6 +73,13 @@ const callPldmgrUpdate = rpc.declare({
 	reject: true
 });
 
+const callUpstreamUpdate = rpc.declare({
+	object: 'luci.ps5blu',
+	method: 'upstream_update',
+	params: ['force'],
+	reject: true
+});
+
 const callSave = rpc.declare({
 	object: 'luci.ps5blu',
 	method: 'save',
@@ -97,6 +105,10 @@ function errorMessage(err) {
 	} catch (e) {
 		return String(err);
 	}
+}
+
+function shortCommit(value) {
+	return String(value || '').slice(0, 7);
 }
 
 function isInteger(value) {
@@ -307,6 +319,10 @@ return view.extend({
 		let pldmgrUpdateButton = null;
 		let pldmgrUpdateLink = null;
 		let pldmgrUpdateBusy = false;
+		let upstreamUpdateText = null;
+		let upstreamUpdateButton = null;
+		let upstreamUpdateLink = null;
+		let upstreamUpdateBusy = false;
 		let pauseOdhcpdInput = null;
 		let standbyInput = null;
 		let verboseInput = null;
@@ -804,6 +820,68 @@ return view.extend({
 			refreshPldmgrUpdate(true);
 		}
 
+		function refreshUpstreamUpdate(force) {
+			if (upstreamUpdateBusy)
+				return Promise.resolve();
+
+			upstreamUpdateBusy = true;
+			if (upstreamUpdateButton)
+				upstreamUpdateButton.disabled = true;
+			if (upstreamUpdateText) {
+				upstreamUpdateText.textContent = '正在检查上游更新…';
+				upstreamUpdateText.style.color = '#6b7280';
+				upstreamUpdateText.title = '';
+			}
+
+			return callUpstreamUpdate(force ? '1' : '0').then(function(result) {
+				if (!result || !result.ok)
+					throw new Error(result && result.error ? result.error : '检查更新失败');
+
+				const current = result.current || {};
+				const latest = result.latest || {};
+				const currentLabel = (current.tag ? current.tag + ' · ' : '') +
+					shortCommit(current.commit || '未知');
+
+				if (upstreamUpdateText) {
+					if (result.update_available) {
+						upstreamUpdateText.textContent = '发现上游新提交 ' + shortCommit(latest.commit) +
+							'（内置 ' + currentLabel + '）';
+						upstreamUpdateText.style.color = '#b45309';
+					} else {
+						upstreamUpdateText.textContent = '已是最新（内置 ' + currentLabel + '）';
+						upstreamUpdateText.style.color = '#2e7d32';
+					}
+
+					const titleParts = [];
+					if (latest.date)
+						titleParts.push(latest.date);
+					if (latest.subject)
+						titleParts.push(latest.subject);
+					upstreamUpdateText.title = titleParts.join(' · ');
+				}
+
+				if (upstreamUpdateLink) {
+					upstreamUpdateLink.href = result.update_available && result.compare_url
+						? result.compare_url
+						: (result.url || PS5BLU_URL);
+					upstreamUpdateLink.textContent = result.update_available ? '查看差异' : '上游仓库';
+				}
+			}).catch(function(err) {
+				if (upstreamUpdateText) {
+					upstreamUpdateText.textContent = '检查失败：' + errorMessage(err);
+					upstreamUpdateText.style.color = '#c62828';
+				}
+			}).then(function() {
+				upstreamUpdateBusy = false;
+				if (upstreamUpdateButton)
+					upstreamUpdateButton.disabled = false;
+			});
+		}
+
+		function onUpstreamUpdateClick() {
+			refreshUpstreamUpdate(true);
+		}
+
 		function onSave() {
 			if (isLocked())
 				return;
@@ -1124,6 +1202,23 @@ return view.extend({
 
 		payloadListEl = E('div', {});
 
+		upstreamUpdateText = E('span', {
+			id: 'ps5blu-upstream-update-text',
+			style: 'color:#6b7280'
+		}, '正在检查上游更新…');
+		upstreamUpdateButton = E('button', {
+			type: 'button',
+			id: 'ps5blu-upstream-update-button',
+			class: 'btn cbi-button cbi-button-action',
+			click: onUpstreamUpdateClick
+		}, '检查更新');
+		upstreamUpdateLink = E('a', {
+			id: 'ps5blu-upstream-update-link',
+			href: PS5BLU_URL,
+			target: '_blank',
+			rel: 'noopener'
+		}, '上游仓库');
+
 		pldmgrUpdateText = E('span', {
 			id: 'ps5blu-pldmgr-update-text',
 			style: 'color:#6b7280'
@@ -1229,6 +1324,24 @@ return view.extend({
 			payloadListEl
 		]);
 
+		const upstreamUpdateSection = E('div', { class: 'cbi-section' }, [
+			E('h3', {}, '上游 ps5-blu-point 更新'),
+			E('div', { class: 'cbi-value-description' },
+				'本包同步上游 ps5-blu-point 的 main 分支代码。这里通过路由器上的 curl 检查 GitHub 上游最新提交，结果会缓存 6 小时。此处只做提示，不会直接在路由器上覆盖已适配的脚本；同步上游改动会随插件新版本发布。'),
+			E('div', {
+				style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px'
+			}, [
+				upstreamUpdateText,
+				upstreamUpdateButton,
+				upstreamUpdateLink,
+				E('a', {
+					href: PLUGIN_RELEASES_URL,
+					target: '_blank',
+					rel: 'noopener'
+				}, '插件发布页')
+			])
+		]);
+
 		const pldmgrUpdateSection = E('div', { class: 'cbi-section' }, [
 			E('h3', {}, 'Payload Manager 更新'),
 			E('div', { class: 'cbi-value-description' },
@@ -1251,10 +1364,11 @@ return view.extend({
 
 		const root = E('div', { class: 'cbi-map' }, [
 			E('h2', {}, 'PS5 Blu-Point'),
-			E('div', { class: 'cbi-map-descr' }, '通过 DHCPv6 注入 PS5 Blu-Point，支持端口待机监控，并在越狱成功后自动发送 ELF 负载；内置 pldmgr 更新检测。'),
+			E('div', { class: 'cbi-map-descr' }, '通过 DHCPv6 注入 PS5 Blu-Point，支持端口待机监控，并在越狱成功后自动发送 ELF 负载；内置 pldmgr 与上游 exploit 更新检测。'),
 			statusSection,
 			configSection,
 			payloadSection,
+			upstreamUpdateSection,
 			pldmgrUpdateSection,
 			logSection,
 			E('div', {
@@ -1291,6 +1405,7 @@ return view.extend({
 		]);
 
 		applyStatus(initialStatus);
+		refreshUpstreamUpdate(false);
 		refreshPldmgrUpdate(false);
 
 		poll.add(function() {

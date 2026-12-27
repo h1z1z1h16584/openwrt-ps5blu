@@ -3,7 +3,7 @@
 		"description": "Grant access to the PS5 Blu-Point controller",
 		"read": {
 			"ubus": {
-				"luci.ps5blu": [ "status", "payloads", "firmwares", "interfaces", "pldmgr_update" ]
+				"luci.ps5blu": [ "status", "payloads", "firmwares", "interfaces", "pldmgr_update", "upstream_update" ]
 			},
 			"uci": [ "ps5blu" ]
 		},

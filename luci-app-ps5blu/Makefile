@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ps5blu
-PKG_VERSION:=1.3.1
+PKG_VERSION:=1.4.0
 PKG_RELEASE:=1
 PKG_URL:=https://github.com/ssfly33/openwrt-ps5blu
 PKG_LICENSE:=GPL-3.0-only
@@ -62,6 +62,7 @@ define Package/luci-app-ps5blu/install
 	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu/external
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/*.py $(1)/usr/libexec/ps5blu/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/firmwares.json $(1)/usr/libexec/ps5blu/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/upstream.json $(1)/usr/libexec/ps5blu/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/chains/*.py $(1)/usr/libexec/ps5blu/chains/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/external/* $(1)/usr/libexec/ps5blu/external/
 

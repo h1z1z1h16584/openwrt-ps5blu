@@ -1,8 +1,14 @@
 # luci-app-ps5blu
 
-在 OpenWrt 24.10 / 25.12 上运行 [`ps5-blu-point`](https://github.com/Gl0ttis/ps5-blu-point) 的 LuCI 插件。项目主页：[`ssfly33/openwrt-ps5blu`](https://github.com/ssfly33/openwrt-ps5blu)，安装包见 [Releases](https://github.com/ssfly33/openwrt-ps5blu/releases)。插件只针对指定的 PS5（按 MAC 精确匹配）进行 DHCPv6 注入；越狱成功后先等待可配置的时间（给 PS5 登录/进入主界面留出时间），再通过 elfldr 自动发送 ELF，等待期间也可在页面手动触发。内置 Payload Manager，支持按 pldmgr / elfldr 端口状态自动待机或注入，并会检查 Payload Manager 是否有新版本。
+在 OpenWrt 24.10 / 25.12 上运行 [`ps5-blu-point`](https://github.com/Gl0ttis/ps5-blu-point) 的 LuCI 插件。项目主页：[`ssfly33/openwrt-ps5blu`](https://github.com/ssfly33/openwrt-ps5blu)，安装包见 [Releases](https://github.com/ssfly33/openwrt-ps5blu/releases)。插件只针对指定的 PS5（按 MAC 精确匹配）进行 DHCPv6 注入；越狱成功后先等待可配置的时间（给 PS5 登录/进入主界面留出时间），再通过 elfldr 自动发送 ELF，等待期间也可在页面手动触发。内置 Payload Manager，支持按 pldmgr / elfldr 端口状态自动待机或注入，并会检查 Payload Manager 与上游 ps5-blu-point 是否有更新。
 
 > 仅用于你拥有的设备与受信任的局域网。上游漏洞利用本身有导致 PS5 崩溃或重启的风险。
+
+## 1.4.0 更新
+
+- 同步上游 `ps5-blu-point` main 到 `563a404`（包含 `v1.2.0` 速度优化及后续修正）：优化 DHCPv6 收包轮询与重传处理、TCP pivot 连接重试、KASLR/Relapse 等待时间，并缩小 Relapse 重载块；保留本插件自己的 AF_PACKET 目标 MAC 过滤、RA 策略与 RA 撤回适配。
+- 新增“上游 ps5-blu-point 更新”检查：页面通过路由器的 `curl` 查询 GitHub 上游 main 最新提交（结果缓存 6 小时），显示当前同步的 tag/commit 和是否有新提交。这里只做提示，不会在路由器上直接覆盖已适配的上游脚本；同步上游改动随插件版本发布。
+- 上游 offsets 补齐 14.00 用户态条目；本插件仍只列出支持完整越狱的 2.00–13.60（14.00 只有用户态漏洞）。
 
 ## 1.3.1 更新
 
@@ -72,6 +78,7 @@
   - 待机监控只做 ARP 检查、ping（仅在端口均关闭后）和 TCP 端口探测，不发送 RA/DHCPv6。
 - 页面显示运行日志、阶段、目标、每个 ELF 的发送结果、端口待机原因，以及“未能自动关闭”警告。
 - Payload Manager 更新检测：显示内置版本和 GitHub 最新 Release（结果缓存 6 小时），可手动“检查更新”；只做提示，不会自动替换打包的 `pldmgr.elf`。
+- 上游 ps5-blu-point 更新检测：显示当前同步的 tag/commit 和上游 main 最新提交（结果缓存 6 小时），发现新提交时给出差异链接；只做提示，不会自动覆盖已适配的上游脚本。
 - 页面底部显示插件版本与项目、上游 exploit、elfldr、Payload Manager 的源码链接。
 - 负载目录：`/etc/ps5-blu-point/payloads/`，升级时由 keep.d 保留。
 - 可选详细日志：开启后传给 `exploit.py -v`。
@@ -129,8 +136,8 @@ rm -f /tmp/luci-indexcache*
 
 GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / apk）两组通用包，无需按路由器架构选择：
 
-- `luci-app-ps5blu_1.3.1-r1_all.ipk`：OpenWrt 24.10.8（opkg）。在 LuCI → 系统 → 软件包 → 上传软件包中直接上传，或执行 `opkg install /tmp/ps5blu.ipk`。
-- `luci-app-ps5blu-1.3.1-r1.apk`：OpenWrt 25.12.2（apk）。该版本自带的“上传软件包”不会给 `apk add` 传 `--allow-untrusted`，所以需要先让路由器信任本项目的 APK 公钥（只需一次）：
+- `luci-app-ps5blu_1.4.0-r1_all.ipk`：OpenWrt 24.10.8（opkg）。在 LuCI → 系统 → 软件包 → 上传软件包中直接上传，或执行 `opkg install /tmp/ps5blu.ipk`。
+- `luci-app-ps5blu-1.4.0-r1.apk`：OpenWrt 25.12.2（apk）。该版本自带的“上传软件包”不会给 `apk add` 传 `--allow-untrusted`，所以需要先让路由器信任本项目的 APK 公钥（只需一次）：
 
   ```sh
   mkdir -p /etc/apk/keys
@@ -141,7 +148,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
   如果路由器暂时没有 `curl`，可用 `uclient-fetch -O /etc/apk/keys/ps5blu-apk.pem <上面的 URL>`。导入后即可在 LuCI 中上传对应的 `.apk` 安装；也可以在路由器上执行：
 
   ```sh
-  apk add /tmp/luci-app-ps5blu-1.3.1-r1.apk
+  apk add /tmp/luci-app-ps5blu-1.4.0-r1.apk
   ```
 
   公钥文件也随 Release 一起提供；未导入公钥时，自带安装器会报 `UNTRUSTED signature`。
@@ -205,6 +212,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
 - 1.2.0 页面验证：新“负载启动前等待”字段可保存；“立即发送负载”按钮只在等待发送负载阶段显示，点击后成功发送并刷新状态；页面无控制台错误或失败请求。
 - 1.3.0 的 OpenWrt 24.10.8 `ipk` 和 25.12.2 `apk` 由 GitHub Actions 的 OpenWrt SDK 构建为 `all`/`noarch` 通用包；工作流对 APK 使用项目私钥逐包签名，并在构建阶段用 `apk verify` 校验。
 - 1.3.0 实机验证（aarch64_generic 路由器，安装通用 APK）：导入 `ps5blu-apk.pem` 后 `apk verify` 通过；卸载旧包后通过 LuCI 内置安装流程调用的 `/usr/libexec/package-manager-call install <apk>` 安装成功、服务自动运行，已有 `/etc/config/ps5blu` 配置与负载文件保持不被覆盖。
+- 1.4.0 离线验证：Python 语法/导入检查、全部 56 个固件的 GOT leak 包构造检查、LuCI JavaScript 语法检查通过；上游提交查询接口用 GitHub API 实际返回验证。1.4.0 同步上游 main `563a404`，尚未在本项目测试路由器上重新完成整套实机注入。
 
 真实 PS5 上已确认 DHCPv6 越狱和 ELF 发送可用；1.1.0 的实机反馈显示，在 PS5 还停留在用户选择界面时发送 `pldmgr.elf` 会让它过早执行 Autoload，导致部分 ELF 未完整加载。1.2.0/1.3.0 已通过“负载启动前等待”（默认 20 秒）和“立即发送负载”来规避这一问题，建议在真实 PS5 上按“使用步骤”验证；2.00–13.60 各固件的偏移兼容性仍按上游说明自行测试并承担风险。
 
@@ -225,7 +233,7 @@ openwrt-ps5blu/
         ├── etc/init.d/ps5blu
         ├── etc/ps5-blu-point/payloads/pldmgr.elf
         ├── lib/upgrade/keep.d/luci-app-ps5blu
-        ├── usr/libexec/ps5blu/          # 上游 exploit + daemon + firmwares.json
+        ├── usr/libexec/ps5blu/          # 上游 exploit + daemon + firmwares.json + upstream.json
         ├── usr/share/luci/menu.d/luci-app-ps5blu.json
         ├── usr/share/rpcd/acl.d/luci-app-ps5blu.json
         ├── usr/share/rpcd/ucode/luci.ps5blu
@@ -236,7 +244,7 @@ openwrt-ps5blu/
 ## 上游与致谢
 
 - 本项目（OpenWrt 插件、服务脚本与构建/发布文件）：[`ssfly33/openwrt-ps5blu`](https://github.com/ssfly33/openwrt-ps5blu)，GPL-3.0-only。
-- 漏洞与 Python 利用代码：[Gl0ttis/ps5-blu-point](https://github.com/Gl0ttis/ps5-blu-point)（`exploit.py`、`poc.py`、`chains/`、`external/` 等取自上游，增加了 OpenWrt 适配：AF_PACKET 目标 MAC 过滤、RA 清理/低影响模式、BusyBox ping 兼容、/proc 读取 link-local、去掉 Linux RA 路径的 getaddrinfo 依赖）。
+- 漏洞与 Python 利用代码：[Gl0ttis/ps5-blu-point](https://github.com/Gl0ttis/ps5-blu-point)（`exploit.py`、`poc.py`、`chains/`、`external/` 等取自上游，增加了 OpenWrt 适配：AF_PACKET 目标 MAC 过滤、RA 清理/低影响模式、BusyBox ping 兼容、/proc 读取 link-local、去掉 Linux RA 路径的 getaddrinfo 依赖）。当前同步快照记录在 `upstream.json`（main `563a404`，对应标签 `v1.2.0` 及后续两个提交）。
 - ELF 加载协议：[ps5-payload-dev/elfldr](https://github.com/ps5-payload-dev/elfldr)（默认监听 9021）。
 - Payload Manager：[itsPLK/ps5-payload-manager](https://github.com/itsPLK/ps5-payload-manager) v0.6.6，GPL-3.0。对应许可证与源码归档随包安装到 `/usr/share/licenses/luci-app-ps5blu/`。
 - 本包的 `daemon.py`、`firmwares.json`、rpcd/ucode 后端、LuCI 页面，以及待机监控、负载启动前等待/手动触发、pldmgr 内置和 RA/端口适配为本包新增。

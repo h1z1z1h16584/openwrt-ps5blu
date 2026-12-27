@@ -16,6 +16,13 @@ const PLDMGR_VERSION = '0.6.6';
 const PLDMGR_REPO_URL = 'https://github.com/itsPLK/ps5-payload-manager';
 const PLDMGR_UPDATE_CACHE = '/tmp/ps5blu-pldmgr-update.json';
 const PLDMGR_UPDATE_TTL = 21600;
+const UPSTREAM_META_PATH = '/usr/libexec/ps5blu/upstream.json';
+const UPSTREAM_UPDATE_CACHE = '/tmp/ps5blu-upstream-update.json';
+const UPSTREAM_UPDATE_TTL = 21600;
+const UPSTREAM_REPO = 'Gl0ttis/ps5-blu-point';
+const UPSTREAM_BRANCH = 'main';
+const UPSTREAM_REPO_URL = 'https://github.com/' + UPSTREAM_REPO;
+const UPSTREAM_API_URL = 'https://api.github.com/repos/' + UPSTREAM_REPO;
 
 function read_json(path) {
 	const data = fs.readfile(path);
@@ -545,6 +552,110 @@ function pldmgr_update(request) {
 	return reply;
 }
 
+function fetch_upstream_commit() {
+	const command =
+		"curl --max-time 15 --silent --show-error --location " +
+		"-H 'User-Agent: luci-app-ps5blu' " +
+		"-H 'Accept: application/vnd.github+json' " +
+		"'" + UPSTREAM_API_URL + "/commits/" + UPSTREAM_BRANCH + "'";
+	const result = run_command(command);
+
+	if (result.code != 0) {
+		const output = trim(result.output ?? '');
+
+		return {
+			ok: false,
+			error: '无法访问 GitHub：' + (output != '' ? substr(output, 0, 200) : 'curl 失败')
+		};
+	}
+
+	let data = null;
+
+	try {
+		data = json(result.output);
+	} catch (e) {
+		data = null;
+	}
+
+	if (type(data) != 'object') {
+		return { ok: false, error: 'GitHub 返回的数据无法解析' };
+	}
+
+	if (type(data.sha) != 'string' || data.sha == '') {
+		const message = type(data.message) == 'string' ? data.message : 'GitHub 未返回 main 提交';
+
+		return { ok: false, error: message };
+	}
+
+	const commit = type(data.commit) == 'object' ? data.commit : {};
+	const author = type(commit.author) == 'object' ? commit.author : {};
+	const message = type(commit.message) == 'string' ? commit.message : '';
+	const lines = split(message, '\n');
+	const subject = length(lines) > 0 ? trim(lines[0]) : '';
+
+	return {
+		ok: true,
+		data: {
+			commit: data.sha,
+			date: author.date ?? '',
+			subject: substr(subject, 0, 160),
+			html_url: data.html_url ?? (UPSTREAM_REPO_URL + '/commit/' + data.sha)
+		}
+	};
+}
+
+function upstream_update(request) {
+	const args = request.args ?? {};
+	const force = is_true(args.force);
+	const meta = read_json(UPSTREAM_META_PATH);
+
+	if (type(meta) != 'object' || type(meta.commit) != 'string' || meta.commit == '')
+		return { ok: false, error: '缺少内置上游版本信息 upstream.json' };
+
+	let remote = null;
+
+	if (!force) {
+		const cache = read_json(UPSTREAM_UPDATE_CACHE);
+
+		if (cache && cache.checked_at &&
+		    (time() - cache.checked_at) < UPSTREAM_UPDATE_TTL &&
+		    type(cache.remote) == 'object' &&
+		    type(cache.remote.commit) == 'string')
+			remote = cache.remote;
+	}
+
+	if (!remote) {
+		const result = fetch_upstream_commit();
+
+		if (!result.ok)
+			return { ok: false, current: meta, error: result.error };
+
+		remote = result.data;
+
+		try {
+			fs.writefile(UPSTREAM_UPDATE_CACHE, sprintf('%J', {
+				checked_at: time(),
+				remote: remote
+			}));
+		} catch (e) {
+		}
+	}
+
+	const current_commit = meta.commit;
+	const latest_commit = remote.commit;
+	const update_available = current_commit != latest_commit;
+
+	return {
+		ok: true,
+		current: meta,
+		latest: remote,
+		update_available: update_available,
+		url: UPSTREAM_REPO_URL + '/commits/' + UPSTREAM_BRANCH,
+		compare_url: UPSTREAM_REPO_URL + '/compare/' + current_commit + '...' + latest_commit,
+		checked_at: time()
+	};
+}
+
 const methods = {
 	status: {
 		call: status
@@ -591,6 +702,10 @@ const methods = {
 	pldmgr_update: {
 		args: { force: '0' },
 		call: pldmgr_update
+	},
+	upstream_update: {
+		args: { force: '0' },
+		call: upstream_update
 	}
 };
 
