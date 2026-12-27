@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ps5blu
-PKG_VERSION:=1.4.1
+PKG_VERSION:=1.4.2
 PKG_RELEASE:=1
 PKG_URL:=https://github.com/ssfly33/openwrt-ps5blu
 PKG_LICENSE:=GPL-3.0-only
@@ -10,6 +10,12 @@ PKG_MAINTAINER:=ssfly33 <ssfly33@users.noreply.github.com>
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
 include $(INCLUDE_DIR)/package.mk
+
+# pldmgr.elf is a prebuilt PS5 payload. OpenWrt's packaging step runs RSTRIP
+# over the staged files by default, which silently strips this ELF. Keep the
+# bundled binary byte-for-byte identical to the official v0.6.6 release.
+STRIP:=:
+RSTRIP:=:
 
 define Package/luci-app-ps5blu
   SECTION:=luci
@@ -97,7 +103,8 @@ if [ -n "$${IPKG_INSTROOT}" ]; then
 fi
 	mkdir -p /etc/ps5-blu-point/payloads
 	[ -x /etc/init.d/ps5blu ] && /etc/init.d/ps5blu enable
-	[ -x /etc/init.d/ps5blu ] && /etc/init.d/ps5blu start
+	# Restart (not start) so an upgrade reloads the updated daemon immediately.
+	[ -x /etc/init.d/ps5blu ] && /etc/init.d/ps5blu restart
 	/etc/init.d/rpcd restart
 rm -f /tmp/luci-indexcache*
 rm -rf /tmp/luci-modulecache/*
