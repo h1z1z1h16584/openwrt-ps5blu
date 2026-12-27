@@ -552,10 +552,22 @@ return view.extend({
 
 			if (logEl) {
 				const log = status.log || '';
-				const atBottom = (logEl.scrollTop + logEl.clientHeight) >= (logEl.scrollHeight - 20);
-				logEl.textContent = log;
-				if (atBottom)
-					logEl.scrollTop = logEl.scrollHeight;
+				const atTop = logEl.scrollTop <= 1;
+				const previousScrollTop = logEl.scrollTop;
+				const previousHeight = logEl.scrollHeight;
+				const lines = String(log).replace(/\r\n?/g, '\n').split('\n');
+				if (lines.length && lines[lines.length - 1] === '')
+					lines.pop();
+				logEl.textContent = lines.reverse().join('\n');
+
+				if (atTop || logEl.dataset.filled !== '1')
+					logEl.scrollTop = 0;
+				else {
+					const grown = logEl.scrollHeight - previousHeight;
+					if (grown > 0)
+						logEl.scrollTop = previousScrollTop + grown;
+				}
+				logEl.dataset.filled = '1';
 			}
 
 			const state = status.state || null;
@@ -1372,7 +1384,7 @@ return view.extend({
 			row('目标 IP', targetIpInput, '可选，IPv4。与 MAC 至少填写一个。'),
 			row('目标 MAC', targetMacInput, '可选，支持 AA:BB:CC:DD:EE:FF 或 AA-BB-CC-DD-EE-FF。两者同时填写时会通过 ARP 严格校验为同一台设备。'),
 			row('单次注入超时（秒）', timeoutInput, '范围 30–86400，默认 900。'),
-			row('负载启动前等待（秒）', payloadStartDelayInput, '范围 0–600，默认 20。破解成功后等待该时间再发送 ELF，给 PS5 用户登录并进入主界面留出时间；若 PS5 已开启“自动登录”，可设为 5 秒。若开机停在用户选择界面，请在此时间内在 PS5 上按 PS 键登录。等待期间可在状态栏点击“立即发送负载”跳过。'),
+			row('负载启动前等待（秒）', payloadStartDelayInput, '范围 0–600，默认 20。破解成功后等待该时间再发送 ELF，给 PS5 用户登录并进入主界面留出时间；若 PS5 已开启“自动登录”，可设为 5 秒；如果 pldmgr 的 Autoload 列表包含 kstuff-ng 等早期负载，建议设为 60 秒以上，或进入主界面后手动发送负载。若开机停在用户选择界面，请在此时间内在 PS5 上按 PS 键登录。等待期间可在状态栏点击“立即发送负载”跳过。'),
 			row('elfldr 等待（秒）', payloadWaitInput, '范围 1–600，默认 45。等待第一个 ELF 端口就绪。'),
 			row('负载间隔（秒）', payloadDelayInput, '范围 0–100，默认 2。相邻负载之间的等待。'),
 			row('IPv6 服务', pauseOdhcpdField, '开启后，注入期间会暂停 odhcpd 并在结束后自动恢复。若局域网仍在使用 IPv6，请注意该短暂影响。'),
@@ -1450,7 +1462,7 @@ return view.extend({
 
 		const logSection = E('div', { class: 'cbi-section' }, [
 			E('h3', {}, '运行日志'),
-			E('div', { class: 'cbi-value-description' }, '每次启动会重写日志；仅显示最后 32KB。'),
+			E('div', { class: 'cbi-value-description' }, '每次启动会重写日志；仅显示最后 32KB，最新日志在最上方。'),
 			logEl
 		]);
 

@@ -53,6 +53,7 @@ STANDBY_POLL_INTERVAL = 5.0
 STANDBY_FAILURE_COOLDOWN = 15.0
 STANDBY_SUCCESS_COOLDOWN = 15.0
 PORT_PROBE_TIMEOUT = 0.8
+WAIT_TARGET_LOG_INTERVAL = 60.0
 
 PAYLOAD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.elf$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -612,7 +613,7 @@ def probe_standby_ports(ip):
 
 def wait_for_target(cfg):
     last_ping = 0.0
-    last_log = 0.0
+    last_log = time.monotonic()
     while True:
         if STOP.is_set():
             raise StopRequested()
@@ -639,11 +640,8 @@ def wait_for_target(cfg):
                 ping_host(ping_ip)
             last_ping = time.monotonic()
 
-        if now - last_log >= 15:
-            log.info(
-                "等待目标上线... target_ip=%s target_mac=%s",
-                cfg["target_ip"] or "(自动)", cfg["target_mac"] or "(自动)",
-            )
+        if now - last_log >= WAIT_TARGET_LOG_INTERVAL:
+            log.info("等待目标 PS5 上线...")
             last_log = now
 
         time.sleep(1)
