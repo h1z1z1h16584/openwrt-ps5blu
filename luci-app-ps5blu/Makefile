@@ -58,9 +58,11 @@ define Package/luci-app-ps5blu/install
 	$(INSTALL_DIR) $(1)/etc/ps5-blu-point/payloads
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/etc/ps5-blu-point/payloads/pldmgr.elf $(1)/etc/ps5-blu-point/payloads/pldmgr.elf
 
+	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu
 	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu/chains
 	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu/external
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/*.py $(1)/usr/libexec/ps5blu/
+	echo '$(PKG_VERSION)' > $(1)/usr/libexec/ps5blu/version
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/firmwares.json $(1)/usr/libexec/ps5blu/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/upstream.json $(1)/usr/libexec/ps5blu/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/libexec/ps5blu/chains/*.py $(1)/usr/libexec/ps5blu/chains/

@@ -34,6 +34,7 @@ Tested on PS5 firmware 13.20.
 
 import argparse
 import math
+import os
 import random
 import re
 import select
@@ -680,7 +681,14 @@ def send_ra():
             vprint(f'  [RA#{_ra_count}] Sent {len(ra)}B ICMPv6 RA to ff02::1%{_ifname} '
                    f'({desc} mac={mac_text})')
         except PermissionError:
-            print('[!] Raw socket denied. Run with sudo.')
+            if os.geteuid() == 0:
+                print('[!] Raw socket denied: root is present but CAP_NET_RAW is missing.')
+                print('    This usually happens in Docker/LXC/Android proot containers.')
+                print('    Grant NET_RAW to the container, or run on a real OpenWrt router.')
+            else:
+                print('[!] Raw socket denied: CAP_NET_RAW/root is required.')
+                print('    On OpenWrt use the LuCI switch or /etc/init.d/ps5blu start;')
+                print('    do not run exploit.py as a non-root user.')
             sys.exit(1)
         except Exception as e:
             print(f'[!] RA send failed: {e}')

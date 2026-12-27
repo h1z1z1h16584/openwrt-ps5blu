@@ -21,9 +21,11 @@ The LuCI page can end the wait early with a manual trigger.
 """
 
 import glob
+import gzip
 import ipaddress
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import re
 import shutil
@@ -41,6 +43,7 @@ PAYLOAD_DIR = "/etc/ps5-blu-point/payloads"
 STATE_DIR = "/tmp/ps5blu"
 STATE_PATH = os.path.join(STATE_DIR, "state.json")
 LOG_PATH = os.path.join(STATE_DIR, "run.log")
+LOG_MAX_BYTES = 512 * 1024
 PID_PATH = os.path.join(STATE_DIR, "pid")
 CONFIG_NAME = "ps5blu"
 ELFLOADER_PORT = 9021
@@ -83,8 +86,16 @@ def setup_logging(verbose=False):
         root.removeHandler(handler)
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
     fmt = logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S")
+    for old_path in (LOG_PATH, LOG_PATH + ".1"):
+        try:
+            os.unlink(old_path)
+        except OSError:
+            pass
     try:
-        file_handler = logging.FileHandler(LOG_PATH, mode="w", encoding="utf-8")
+        file_handler = RotatingFileHandler(
+            LOG_PATH, mode="a", maxBytes=LOG_MAX_BYTES, backupCount=1,
+            encoding="utf-8"
+        )
         file_handler.setFormatter(fmt)
         root.addHandler(file_handler)
     except OSError:
@@ -96,6 +107,42 @@ def setup_logging(verbose=False):
 
 def set_verbose(verbose):
     logging.getLogger().setLevel(logging.DEBUG if verbose else logging.INFO)
+
+
+def effective_capabilities():
+    try:
+        with open("/proc/self/status", "r", encoding="ascii", errors="replace") as f:
+            for line in f:
+                if line.startswith("CapEff:"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return "unknown"
+
+
+def raw_socket_permission_error():
+    """Return a user-facing reason when the daemon cannot use raw sockets."""
+    euid = os.geteuid()
+    if euid != 0:
+        return (
+            "守护进程没有以 root 运行（euid=%d）。请通过 LuCI 开关或 "
+            "/etc/init.d/ps5blu start 启动，不要用普通用户手动运行。"
+            % euid
+        )
+    try:
+        sock = socket.socket(socket.AF_INET6, socket.SOCK_RAW,
+                             socket.IPPROTO_ICMPV6)
+        sock.close()
+    except PermissionError:
+        return (
+            "raw socket 被拒绝：进程缺少 CAP_NET_RAW（uid=0，CapEff=%s）。"
+            "真实 OpenWrt 以 root 运行通常可用；如果是 Docker/LXC/proot "
+            "等受限环境，请授予 NET_RAW 或换到真实路由器。"
+            % effective_capabilities()
+        )
+    except OSError as exc:
+        return "无法创建 raw socket：%s" % exc
+    return None
 
 
 def _write_state_locked():
@@ -670,6 +717,7 @@ def _child_env():
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONUTF8"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
 
@@ -949,8 +997,9 @@ def send_payload(name, ip, window):
     """Send one ELF to elfldr.
 
     Returns (ok, error_message, connected).  The connection is only attempted
-    within ``window`` seconds; the ELF itself is streamed as-is and terminated
-    with a TCP half-close, which is what `nc -q0` does in the upstream docs.
+    within ``window`` seconds; the payload is streamed as-is (gzip-compressed
+    built-ins are decompressed on the fly) and terminated with a TCP half-close,
+    which is what `nc -q0` does in the upstream docs.
     """
     path = os.path.join(PAYLOAD_DIR, name)
     deadline = time.monotonic() + max(0.0, window)
@@ -987,14 +1036,20 @@ def send_payload(name, ip, window):
         return False, message, False
 
     log.info("已连接 elfldr，开始发送负载 %s", name)
+    f = None
+    stream = None
     try:
         sock.settimeout(20)
-        with open(path, "rb") as f:
-            while True:
-                chunk = f.read(65536)
-                if not chunk:
-                    break
-                sock.sendall(chunk)
+        f = open(path, "rb")
+        magic = f.read(2)
+        f.seek(0)
+        stream = (gzip.GzipFile(fileobj=f, mode="rb")
+                  if magic == b"\x1f\x8b" else f)
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            sock.sendall(chunk)
         try:
             sock.shutdown(socket.SHUT_WR)
         except OSError:
@@ -1004,6 +1059,16 @@ def send_payload(name, ip, window):
     except OSError as exc:
         return False, "向 elfldr 发送负载失败：%s" % exc, True
     finally:
+        if stream is not None and stream is not f:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        if f is not None:
+            try:
+                f.close()
+            except OSError:
+                pass
         try:
             sock.close()
         except OSError:
@@ -1419,6 +1484,16 @@ def main():
         return 1
     write_pid()
     initialize_state()
+    permission_error = raw_socket_permission_error()
+    if permission_error:
+        log.error("权限检查失败：%s", permission_error)
+        failed_to_disable = not disable_service()
+        finalize(
+            "failed", "failed", "无法使用 raw socket，请查看详情。",
+            detail=permission_error,
+            auto_disable_failed=failed_to_disable,
+        )
+        return 1
     try:
         cfg = load_config()
         set_verbose(cfg["verbose"])

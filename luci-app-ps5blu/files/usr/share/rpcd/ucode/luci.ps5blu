@@ -16,6 +16,11 @@ const PLDMGR_VERSION = '0.6.6';
 const PLDMGR_REPO_URL = 'https://github.com/itsPLK/ps5-payload-manager';
 const PLDMGR_UPDATE_CACHE = '/tmp/ps5blu-pldmgr-update.json';
 const PLDMGR_UPDATE_TTL = 21600;
+const PLUGIN_VERSION_FALLBACK = '1.4.0';
+const PLUGIN_VERSION_PATH = '/usr/libexec/ps5blu/version';
+const PLUGIN_REPO_URL = 'https://github.com/ssfly33/openwrt-ps5blu';
+const PLUGIN_UPDATE_CACHE = '/tmp/ps5blu-plugin-update.json';
+const PLUGIN_UPDATE_TTL = 21600;
 const UPSTREAM_META_PATH = '/usr/libexec/ps5blu/upstream.json';
 const UPSTREAM_UPDATE_CACHE = '/tmp/ps5blu-upstream-update.json';
 const UPSTREAM_UPDATE_TTL = 21600;
@@ -48,6 +53,22 @@ function parse_version(value) {
 
 function format_version(version) {
 	return sprintf('%d.%d.%d', version[0], version[1], version[2]);
+}
+
+function plugin_version() {
+	try {
+		const data = fs.readfile(PLUGIN_VERSION_PATH);
+
+		if (data) {
+			const version = trim(data);
+
+			if (parse_version(version))
+				return version;
+		}
+	} catch (e) {
+	}
+
+	return PLUGIN_VERSION_FALLBACK;
 }
 
 function version_is_newer(a, b) {
@@ -356,6 +377,7 @@ function status() {
 
 	return {
 		ok: true,
+		version: plugin_version(),
 		running: daemon_running(),
 		enabled: is_true(values.enabled),
 		state: read_json(STATE_PATH),
@@ -552,6 +574,77 @@ function pldmgr_update(request) {
 	return reply;
 }
 
+function fetch_plugin_release() {
+	const command =
+		"curl --max-time 15 --silent --show-error --location --output /dev/null " +
+		"--write-out '%{url_effective}' '" + PLUGIN_REPO_URL + "/releases/latest'";
+	const result = run_command(command);
+	const m = match(result.output ?? '', /\/releases\/tag\/(v?[0-9]+\.[0-9]+\.[0-9]+)/);
+
+	if (result.code != 0 || type(m) != 'array' || length(m) < 2 || !parse_version(m[1]))
+		return { ok: false, error: '无法检查插件更新，请确认路由器可以访问 GitHub。' };
+
+	const latest = parse_version(m[1]);
+
+	return {
+		ok: true,
+		latest: format_version(latest),
+		url: PLUGIN_REPO_URL + '/releases/tag/' + m[1]
+	};
+}
+
+function plugin_update(request) {
+	const args = request.args ?? {};
+	const force = is_true(args.force);
+	const current = plugin_version();
+	let remote = null;
+
+	if (!force) {
+		const cache = read_json(PLUGIN_UPDATE_CACHE);
+
+		if (cache && cache.checked_at &&
+		    (time() - cache.checked_at) < PLUGIN_UPDATE_TTL &&
+		    type(cache.latest) == 'string' &&
+		    parse_version(cache.latest) &&
+		    type(cache.url) == 'string')
+			remote = cache;
+	}
+
+	if (!remote) {
+		const result = fetch_plugin_release();
+
+		if (!result.ok)
+			return { ok: false, current: current, error: result.error };
+
+		remote = {
+			checked_at: time(),
+			latest: result.latest,
+			url: result.url
+		};
+
+		try {
+			fs.writefile(PLUGIN_UPDATE_CACHE, sprintf('%J', remote));
+		} catch (e) {
+		}
+	}
+
+	const current_version = parse_version(current);
+	const latest_version = parse_version(remote.latest);
+
+	if (!current_version)
+		return { ok: false, current: current, error: '插件版本号格式无效：' + current };
+
+	return {
+		ok: true,
+		current: current,
+		latest: remote.latest,
+		update_available: version_is_newer(latest_version, current_version),
+		url: remote.url,
+		repo: PLUGIN_REPO_URL,
+		checked_at: time()
+	};
+}
+
 function fetch_upstream_commit() {
 	const command =
 		"curl --max-time 15 --silent --show-error --location " +
@@ -706,6 +799,10 @@ const methods = {
 	upstream_update: {
 		args: { force: '0' },
 		call: upstream_update
+	},
+	plugin_update: {
+		args: { force: '0' },
+		call: plugin_update
 	}
 };
 

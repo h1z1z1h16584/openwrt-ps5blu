@@ -80,6 +80,13 @@ const callUpstreamUpdate = rpc.declare({
 	reject: true
 });
 
+const callPluginUpdate = rpc.declare({
+	object: 'luci.ps5blu',
+	method: 'plugin_update',
+	params: ['force'],
+	reject: true
+});
+
 const callSave = rpc.declare({
 	object: 'luci.ps5blu',
 	method: 'save',
@@ -323,6 +330,10 @@ return view.extend({
 		let upstreamUpdateButton = null;
 		let upstreamUpdateLink = null;
 		let upstreamUpdateBusy = false;
+		let pluginUpdateText = null;
+		let pluginUpdateButton = null;
+		let pluginUpdateLink = null;
+		let pluginUpdateBusy = false;
 		let pauseOdhcpdInput = null;
 		let standbyInput = null;
 		let verboseInput = null;
@@ -882,6 +893,52 @@ return view.extend({
 			refreshUpstreamUpdate(true);
 		}
 
+		function refreshPluginUpdate(force) {
+			if (pluginUpdateBusy)
+				return Promise.resolve();
+
+			pluginUpdateBusy = true;
+			if (pluginUpdateButton)
+				pluginUpdateButton.disabled = true;
+			if (pluginUpdateText) {
+				pluginUpdateText.textContent = '正在检查插件更新…';
+				pluginUpdateText.style.color = '#6b7280';
+			}
+
+			return callPluginUpdate(force ? '1' : '0').then(function(result) {
+				if (!result || !result.ok)
+					throw new Error(result && result.error ? result.error : '检查更新失败');
+
+				if (pluginUpdateText) {
+					if (result.update_available) {
+						pluginUpdateText.textContent = '发现新版本 v' + result.latest +
+							'（当前 v' + result.current + '）';
+						pluginUpdateText.style.color = '#b45309';
+					} else {
+						pluginUpdateText.textContent = '已是最新版本（当前 v' + result.current +
+							'，远端 v' + result.latest + '）';
+						pluginUpdateText.style.color = '#2e7d32';
+					}
+				}
+
+				if (pluginUpdateLink && result.url)
+					pluginUpdateLink.href = result.url;
+			}).catch(function(err) {
+				if (pluginUpdateText) {
+					pluginUpdateText.textContent = '检查失败：' + errorMessage(err);
+					pluginUpdateText.style.color = '#c62828';
+				}
+			}).then(function() {
+				pluginUpdateBusy = false;
+				if (pluginUpdateButton)
+					pluginUpdateButton.disabled = false;
+			});
+		}
+
+		function onPluginUpdateClick() {
+			refreshPluginUpdate(true);
+		}
+
 		function onSave() {
 			if (isLocked())
 				return;
@@ -1202,6 +1259,23 @@ return view.extend({
 
 		payloadListEl = E('div', {});
 
+		pluginUpdateText = E('span', {
+			id: 'ps5blu-plugin-update-text',
+			style: 'color:#6b7280'
+		}, '正在检查插件更新…');
+		pluginUpdateButton = E('button', {
+			type: 'button',
+			id: 'ps5blu-plugin-update-button',
+			class: 'btn cbi-button cbi-button-action',
+			click: onPluginUpdateClick
+		}, '检查更新');
+		pluginUpdateLink = E('a', {
+			id: 'ps5blu-plugin-update-link',
+			href: PLUGIN_RELEASES_URL,
+			target: '_blank',
+			rel: 'noopener'
+		}, '发布页');
+
 		upstreamUpdateText = E('span', {
 			id: 'ps5blu-upstream-update-text',
 			style: 'color:#6b7280'
@@ -1313,7 +1387,7 @@ return view.extend({
 
 		const payloadSection = E('div', { class: 'cbi-section' }, [
 			E('h3', {}, '负载管理'),
-			E('div', { class: 'cbi-value-description' }, '勾选的 ELF 会在破解成功后，按列表从上到下的顺序发送到 PS5 的 elfldr（TCP 9021）。本包已内置 pldmgr.elf 并默认勾选；Payload Manager 启动后会按其自启动设置自动执行。其他 ELF 按需勾选，新上传的文件会追加到列表末尾。'),
+			E('div', { class: 'cbi-value-description' }, '勾选的 ELF 会在破解成功后，按列表从上到下的顺序发送到 PS5 的 elfldr（TCP 9021）。本包已内置 pldmgr.elf 并默认勾选；为节省闪存，内置 pldmgr 以 gzip 压缩存放，发送时会自动解压（手动取用请先解压）。Payload Manager 启动后会按其自启动设置自动执行。其他 ELF 按需勾选，新上传的文件会追加到列表末尾。'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:8px;margin:8px 0'
 			}, [
@@ -1322,6 +1396,24 @@ return view.extend({
 				uploadStatus
 			]),
 			payloadListEl
+		]);
+
+		const pluginVersionText = initialStatus.version
+			? '当前版本 v' + initialStatus.version + '。'
+			: '';
+
+		const pluginUpdateSection = E('div', { class: 'cbi-section' }, [
+			E('h3', {}, '插件更新'),
+			E('div', { class: 'cbi-value-description' },
+				pluginVersionText +
+				'这里通过路由器上的 curl 检查本插件 GitHub Releases 的最新版本；结果会缓存 6 小时。发现新版本后可从发布页下载，并在系统 → 软件包中上传安装。'),
+			E('div', {
+				style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px'
+			}, [
+				pluginUpdateText,
+				pluginUpdateButton,
+				pluginUpdateLink
+			])
 		]);
 
 		const upstreamUpdateSection = E('div', { class: 'cbi-section' }, [
@@ -1364,10 +1456,11 @@ return view.extend({
 
 		const root = E('div', { class: 'cbi-map' }, [
 			E('h2', {}, 'PS5 Blu-Point'),
-			E('div', { class: 'cbi-map-descr' }, '通过 DHCPv6 注入 PS5 Blu-Point，支持端口待机监控，并在越狱成功后自动发送 ELF 负载；内置 pldmgr 与上游 exploit 更新检测。'),
+			E('div', { class: 'cbi-map-descr' }, '通过 DHCPv6 注入 PS5 Blu-Point，支持端口待机监控，并在越狱成功后自动发送 ELF 负载；内置插件、上游 exploit 与 pldmgr 更新检测。'),
 			statusSection,
 			configSection,
 			payloadSection,
+			pluginUpdateSection,
 			upstreamUpdateSection,
 			pldmgrUpdateSection,
 			logSection,
@@ -1375,6 +1468,8 @@ return view.extend({
 				class: 'cbi-value-description',
 				style: 'margin-top:16px'
 			}, [
+				'插件版本 v' + (initialStatus.version || '未知') + '。',
+				E('br', {}),
 				'项目源码：',
 				E('a', {
 					href: PROJECT_URL,
@@ -1405,6 +1500,7 @@ return view.extend({
 		]);
 
 		applyStatus(initialStatus);
+		refreshPluginUpdate(false);
 		refreshUpstreamUpdate(false);
 		refreshPldmgrUpdate(false);
 

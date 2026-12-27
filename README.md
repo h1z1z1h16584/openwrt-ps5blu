@@ -1,6 +1,6 @@
 # luci-app-ps5blu
 
-在 OpenWrt 24.10 / 25.12 上运行 [`ps5-blu-point`](https://github.com/Gl0ttis/ps5-blu-point) 的 LuCI 插件。项目主页：[`ssfly33/openwrt-ps5blu`](https://github.com/ssfly33/openwrt-ps5blu)，安装包见 [Releases](https://github.com/ssfly33/openwrt-ps5blu/releases)。插件只针对指定的 PS5（按 MAC 精确匹配）进行 DHCPv6 注入；越狱成功后先等待可配置的时间（给 PS5 登录/进入主界面留出时间），再通过 elfldr 自动发送 ELF，等待期间也可在页面手动触发。内置 Payload Manager，支持按 pldmgr / elfldr 端口状态自动待机或注入，并会检查 Payload Manager 与上游 ps5-blu-point 是否有更新。
+在 OpenWrt 24.10 / 25.12 上运行 [`ps5-blu-point`](https://github.com/Gl0ttis/ps5-blu-point) 的 LuCI 插件。项目主页：[`ssfly33/openwrt-ps5blu`](https://github.com/ssfly33/openwrt-ps5blu)，安装包见 [Releases](https://github.com/ssfly33/openwrt-ps5blu/releases)。插件只针对指定的 PS5（按 MAC 精确匹配）进行 DHCPv6 注入；越狱成功后先等待可配置的时间（给 PS5 登录/进入主界面留出时间），再通过 elfldr 自动发送 ELF，等待期间也可在页面手动触发。内置 Payload Manager，支持按 pldmgr / elfldr 端口状态自动待机或注入，并会检查本插件、Payload Manager 与上游 ps5-blu-point 是否有更新。
 
 > 仅用于你拥有的设备与受信任的局域网。上游漏洞利用本身有导致 PS5 崩溃或重启的风险。
 
@@ -8,6 +8,9 @@
 
 - 同步上游 `ps5-blu-point` main 到 `563a404`（包含 `v1.2.0` 速度优化及后续修正）：优化 DHCPv6 收包轮询与重传处理、TCP pivot 连接重试、KASLR/Relapse 等待时间，并缩小 Relapse 重载块；保留本插件自己的 AF_PACKET 目标 MAC 过滤、RA 策略与 RA 撤回适配。
 - 新增“上游 ps5-blu-point 更新”检查：页面通过路由器的 `curl` 查询 GitHub 上游 main 最新提交（结果缓存 6 小时），显示当前同步的 tag/commit 和是否有新提交。这里只做提示，不会在路由器上直接覆盖已适配的上游脚本；同步上游改动随插件版本发布。
+- 新增“插件更新”检查：页面查询本插件 GitHub Releases 的最新版本并显示当前版本（结果缓存 6 小时），发现新版本时给出发布页链接。
+- 修复/诊断 raw socket 权限问题：daemon 启动时检查 root 与 `CAP_NET_RAW`，失败时页面状态会显示具体原因；exploit 的报错会区分“非 root”和“容器/沙箱缺少 NET_RAW”。
+- 闪存与 tmpfs 优化：内置 `pldmgr.elf` 和 `external/` 下的二进制载荷以 gzip 压缩存放（发送/加载时自动解压），安装后占用约减少 2MB；Python 以 `-B` 运行并禁止写 `.pyc`；单个运行日志文件上限 512KB 并保留 1 个轮转文件。
 - 上游 offsets 补齐 14.00 用户态条目；本插件仍只列出支持完整越狱的 2.00–13.60（14.00 只有用户态漏洞）。
 
 ## 1.3.1 更新
@@ -66,7 +69,7 @@
   - 目标尚未出现在 ARP 表时会等待；只有 IP 时会周期性 ping 目标以促使 ARP 建立。
 - 自动发送 ELF：
   - 破解成功后，先等待“负载启动前等待”设定时间，再连接到 PS5 的 elfldr（TCP 9021），按界面列表从上到下发送勾选的 ELF。
-  - 本包内置 `pldmgr.elf`（v0.6.6），默认已勾选；通常不需要上传任何 ELF。
+  - 本包内置 `pldmgr.elf`（v0.6.6），默认已勾选；通常不需要上传任何 ELF。为节省闪存，内置 `pldmgr.elf` 以 gzip 压缩存放，发送时自动解压；手动取用时请先解压。
   - Payload Manager 启动后会按其自身的 Autoload 设置自动执行已配置的负载，详见“Payload Manager 与自启动”。
   - 如果 elfldr 未就绪，负载阶段会失败并记录在状态和日志中。一次性模式下注入本身已经成功后不会重试漏洞；待机模式会在端口关闭并过完冷却时间后再次尝试注入。
 - 负载启动前等待：`payload_start_delay`（默认 20 秒）让 daemon 在漏洞成功后先等待，再发送 ELF；状态区会显示倒计时，等待期间可以在已登录 PS5 后点击“立即发送负载”跳过剩余等待。PS5 开启自动登录时建议设为 5 秒，页面会给出提示。
@@ -78,6 +81,7 @@
   - 待机监控只做 ARP 检查、ping（仅在端口均关闭后）和 TCP 端口探测，不发送 RA/DHCPv6。
 - 页面显示运行日志、阶段、目标、每个 ELF 的发送结果、端口待机原因，以及“未能自动关闭”警告。
 - Payload Manager 更新检测：显示内置版本和 GitHub 最新 Release（结果缓存 6 小时），可手动“检查更新”；只做提示，不会自动替换打包的 `pldmgr.elf`。
+- 插件更新检测：显示当前插件版本和 GitHub Releases 最新版本（结果缓存 6 小时），发现新版本后可从发布页下载安装。
 - 上游 ps5-blu-point 更新检测：显示当前同步的 tag/commit 和上游 main 最新提交（结果缓存 6 小时），发现新提交时给出差异链接；只做提示，不会自动覆盖已适配的上游脚本。
 - 页面底部显示插件版本与项目、上游 exploit、elfldr、Payload Manager 的源码链接。
 - 负载目录：`/etc/ps5-blu-point/payloads/`，升级时由 keep.d 保留。
@@ -101,6 +105,20 @@
 - 防火墙必须允许 LAN 内 IPv6 邻居发现/ICMPv6；不要额外屏蔽链路本地 ICMPv6。
 - PS5 需要执行一次网络连接测试（或重新联网）来触发 DHCPv6 Solicit。待机监控重启后可自动再次进入注入，但这只解决插件侧重试；PS5 侧是否自动发出 DHCPv6 请求取决于 PS5 自身行为。
 - 目标 PS5 必须响应 ICMP ping（上游 `exploit.py` 的存活检测也依赖 ping）。
+
+## 权限问题排查
+
+- 日志或页面出现 `Raw socket denied`、`CAP_NET_RAW`、`PermissionError` 时，确认服务是通过 `/etc/init.d/ps5blu start` 或 LuCI 开关启动的；不要在普通用户下手动运行 `python3 exploit.py`。
+- 1.4.0 起，daemon 启动时会检查 `euid` 和 raw socket 能力；失败时页面会显示 `euid`、`CapEff` 和具体原因。
+- Docker/LXC/proot 等受限环境里，即使 `id` 显示 root 也可能缺少 `CAP_NET_RAW`（例如 Docker 需要 `--cap-add NET_RAW`，并使用真实 LAN 网络）；这类环境无法靠插件代码绕过权限。
+- 真实 OpenWrt 上该能力通常由 procd 以 root 启动服务自然获得，不需要额外配置。
+
+## 资源占用
+
+- 常驻服务是 Python `daemon.py`；开启待机监控时会持续占用约 10–20MB 内存。关闭“待机监控”使用一次性注入模式，完成后 daemon 会退出。
+- 1.4.0 起，内置 `pldmgr.elf` 和 `external/` 载荷以 gzip 存储，发送或加载时流式解压，不会把解压结果写回闪存；Python 以 `-B` 运行并禁止写 `.pyc`。
+- 运行日志位于 `/tmp/ps5blu/run.log`（tmpfs），单个文件上限约 512KB，保留 1 个轮转文件，避免长时间待机时无限增长。
+- 若要进一步降低内存，只能把 Python daemon/exploit 改为原生程序；当前版本的优化集中在闪存、tmpfs 和避免重复分配。
 
 ## 构建
 
@@ -212,7 +230,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
 - 1.2.0 页面验证：新“负载启动前等待”字段可保存；“立即发送负载”按钮只在等待发送负载阶段显示，点击后成功发送并刷新状态；页面无控制台错误或失败请求。
 - 1.3.0 的 OpenWrt 24.10.8 `ipk` 和 25.12.2 `apk` 由 GitHub Actions 的 OpenWrt SDK 构建为 `all`/`noarch` 通用包；工作流对 APK 使用项目私钥逐包签名，并在构建阶段用 `apk verify` 校验。
 - 1.3.0 实机验证（aarch64_generic 路由器，安装通用 APK）：导入 `ps5blu-apk.pem` 后 `apk verify` 通过；卸载旧包后通过 LuCI 内置安装流程调用的 `/usr/libexec/package-manager-call install <apk>` 安装成功、服务自动运行，已有 `/etc/config/ps5blu` 配置与负载文件保持不被覆盖。
-- 1.4.0 离线验证：Python 语法/导入检查、全部 56 个固件的 GOT leak 包构造检查、LuCI JavaScript 语法检查通过；上游提交查询接口用 GitHub API 实际返回验证。1.4.0 同步上游 main `563a404`，尚未在本项目测试路由器上重新完成整套实机注入。
+- 1.4.0 离线验证：Python 语法/导入检查、全部 56 个固件的 GOT leak 包构造检查、LuCI JavaScript 语法检查通过；插件 Release 查询（`releases/latest` 重定向）与上游提交查询均已实际验证；raw socket 权限自检在受限环境返回正确的 `CAP_NET_RAW` 提示；gzip 载荷发送/解压的 SHA-256 与原始文件一致；日志轮转配置检查通过。1.4.0 同步上游 main `563a404`，尚未在本项目测试路由器上重新完成整套实机注入。
 
 真实 PS5 上已确认 DHCPv6 越狱和 ELF 发送可用；1.1.0 的实机反馈显示，在 PS5 还停留在用户选择界面时发送 `pldmgr.elf` 会让它过早执行 Autoload，导致部分 ELF 未完整加载。1.2.0/1.3.0 已通过“负载启动前等待”（默认 20 秒）和“立即发送负载”来规避这一问题，建议在真实 PS5 上按“使用步骤”验证；2.00–13.60 各固件的偏移兼容性仍按上游说明自行测试并承担风险。
 
@@ -233,7 +251,7 @@ openwrt-ps5blu/
         ├── etc/init.d/ps5blu
         ├── etc/ps5-blu-point/payloads/pldmgr.elf
         ├── lib/upgrade/keep.d/luci-app-ps5blu
-        ├── usr/libexec/ps5blu/          # 上游 exploit + daemon + firmwares.json + upstream.json
+        ├── usr/libexec/ps5blu/          # 上游 exploit + daemon + firmwares.json + upstream.json（构建时生成 version）
         ├── usr/share/luci/menu.d/luci-app-ps5blu.json
         ├── usr/share/rpcd/acl.d/luci-app-ps5blu.json
         ├── usr/share/rpcd/ucode/luci.ps5blu

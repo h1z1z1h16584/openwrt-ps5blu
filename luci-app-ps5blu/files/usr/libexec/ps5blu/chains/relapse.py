@@ -14,6 +14,7 @@ Flow:
 import struct
 import time
 import os
+import gzip
 import rop
 import hashlib
 from rop import (
@@ -31,6 +32,15 @@ from chains.relapse_offsets import RELAPSE_OFFSETS, RELAPSE_TUNE
 
 POST_RETURN_REPAIR_SHA256 = '7399f735f4ccb13e87c42ed2bb226262232b06111f27466269c1abd110ec3045'
 POST_RETURN_REPAIR_OFFSET = 0x2000
+
+
+def _read_external(path):
+    """Read a bundled payload, transparently handling gzip-compressed files."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if data[:2] == b'\x1f\x8b':
+        data = gzip.decompress(data)
+    return data
 
 # Largest wrapped stage is currently 0x5F50; 0x7000 keeps headroom while
 # fitting inside the 0xC000 gap between relocated CHAIN_A and CHAIN_B.
@@ -252,12 +262,13 @@ class RelapseOrchestrator(RelapseStageMixin):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         kexp_path = os.path.join(base_dir, 'external/wobkot-kexp.bin')
         payload_path = os.path.join(base_dir, 'external/wobkot-elfldr.elf')
-        kexp_bin = open(kexp_path, 'rb').read()
-        elfldr_bin = open(payload_path, 'rb').read()
-        post_esc_raw = open(os.path.join(base_dir, 'external/post_esc.bin'), 'rb').read()
+        kexp_bin = _read_external(kexp_path)
+        elfldr_bin = _read_external(payload_path)
+        post_esc_raw = _read_external(os.path.join(base_dir,
+                                                    'external/post_esc.bin'))
         post_esc_bin = _patch_post_esc(post_esc_raw)
-        repair_bin = open(os.path.join(base_dir,
-                                       'external/post_return_repair.bin'), 'rb').read()
+        repair_bin = _read_external(os.path.join(base_dir,
+                                                  'external/post_return_repair.bin'))
         if hashlib.sha256(repair_bin).hexdigest() != POST_RETURN_REPAIR_SHA256:
             raise RuntimeError('post-return repair shellcode checksum changed')
         if len(post_esc_bin) >= POST_RETURN_REPAIR_OFFSET or \
