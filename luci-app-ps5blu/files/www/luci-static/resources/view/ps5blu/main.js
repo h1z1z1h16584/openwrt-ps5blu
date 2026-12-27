@@ -204,7 +204,7 @@ function readConfigFromUci() {
 		payload_wait: parseUciInt(values.payload_wait, 45),
 		payload_delay: parseUciInt(values.payload_delay, 2),
 		payload_start_delay: parseUciInt(values.payload_start_delay, 20),
-            payload_min_total: parseUciInt(values.payload_min_total, 12),
+			payload_min_total: parseUciInt(values.payload_min_total, 15),
 		pause_odhcpd: toBool(values.pause_odhcpd, true),
 		standby: toBool(values.standby, true),
 		verbose: toBool(values.verbose, false)
@@ -1223,7 +1223,7 @@ return view.extend({
 			max: '600',
 			step: '1',
 			value: config.payload_min_total,
-            change: numberChangeHandler('payload_min_total', 12)
+					change: numberChangeHandler('payload_min_total', 15)
 		});
 		configControls.push(payloadMinTotalInput);
 

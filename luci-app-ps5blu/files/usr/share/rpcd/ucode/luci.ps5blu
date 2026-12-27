@@ -287,7 +287,7 @@ function validate_config(values, require_target) {
 	if (!valid_int_range(values.payload_start_delay ?? '20', 0, 600))
 		return '负载启动前等待必须是 0–600 之间的整数';
 
-        if (!valid_int_range(values.payload_min_total ?? '12', 0, 600))
+	if (!valid_int_range(values.payload_min_total ?? '15', 0, 600))
 		return '最短累计启动时间必须是 0–600 之间的整数';
 
 	for (let name in payloads) {
@@ -312,7 +312,7 @@ function save_config(request) {
 		payload_wait: sprintf('%s', args.payload_wait ?? '45'),
 		payload_delay: sprintf('%s', args.payload_delay ?? '2'),
 		payload_start_delay: sprintf('%s', args.payload_start_delay ?? '20'),
-            payload_min_total: sprintf('%s', args.payload_min_total ?? '12'),
+		payload_min_total: sprintf('%s', args.payload_min_total ?? '15'),
 		pause_odhcpd: is_true(args.pause_odhcpd) ? '1' : '0',
 		standby: is_true(args.standby ?? '1') ? '1' : '0',
 		verbose: is_true(args.verbose) ? '1' : '0',
@@ -768,7 +768,7 @@ const methods = {
 			payload_wait: '45',
 			payload_delay: '2',
 			payload_start_delay: '20',
-        payload_min_total: '12',
+		payload_min_total: '15',
 			pause_odhcpd: '1',
 			standby: '1',
 			verbose: '0',

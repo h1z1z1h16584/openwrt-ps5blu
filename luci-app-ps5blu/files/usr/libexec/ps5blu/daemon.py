@@ -319,7 +319,7 @@ def load_config():
         "payload_wait": integer("payload_wait", 45, 1, 600),
         "payload_delay": integer("payload_delay", 2, 0, 100),
         "payload_start_delay": integer("payload_start_delay", 20, 0, 600),
-        "payload_min_total": integer("payload_min_total", 12, 0, 600),
+        "payload_min_total": integer("payload_min_total", 15, 0, 600),
         "pause_odhcpd": boolean("pause_odhcpd", True),
         "standby": boolean("standby", True),
         "verbose": boolean("verbose", False),
