@@ -4,13 +4,19 @@
 
 > 仅用于你拥有的设备与受信任的局域网。上游漏洞利用本身有导致 PS5 崩溃或重启的风险。
 
+## 1.4.3 更新
+
+- 新增“最短累计启动时间”（`payload_min_total`，默认 12 秒，范围 0–600，0 表示关闭）：从收到第一个 DHCPv6 Solicit 起计算，到发送第一个 ELF 为止至少等待该时间。daemon 解析上游 `exploit.py` 输出的 `Exploit time: X.Xs`，实际等待 = `max(payload_start_delay, payload_min_total - 本次 Exploit time)`。默认值来自实机成功的“8 秒等待 + 3.8 秒 Exploit time”（约 11.8 秒）并留出余量。
+- 原因：1.4.0 同步的上游 `ps5-blu-point` 加速后（v1.2.0 时序优化），本环境的 `Exploit time` 从约 10 秒缩短到约 4 秒。固定 5 秒等待时总时间约 9 秒，pldmgr 可能仍在 PS5 自动登录/进入主界面的过程中启动，随后管理页面被系统切走；固定 8 秒时总时间约 12 秒才稳定。新增选项让总等待时间不再随上游提速而缩短，也无需为了避免问题长期固定 60 秒。
+- 页面移除“kstuff-ng 建议固定 60 秒”的旧提示，改为上面的最小累计时间字段；kstuff-ng 在 13.60 的 `core_main.c:162` 失败仍按其上游问题处理，详见下文。
+
 ## 1.4.2 更新
 
 - 修复打包阶段 `RSTRIP` 误剥离内置 `pldmgr.elf` 的问题：OpenWrt 默认会对打包目录里的 ELF 运行 strip，生成的实际比官方原版小 1,244 字节（2,843,900 字节，SHA-256 `167abf…`）。1.4.2 在包 Makefile 中禁用 `STRIP`/`RSTRIP`，确保安装包内文件与官方 v0.6.6 原版字节一致（2,845,144 字节，SHA-256 `43817f3d8bc7ab7fde0d38b042b16bd5593999ffca00cbcceef0d9efde087e43`）。
 - 安装/升级完成后重启已运行的服务，不再出现“文件已是新版本但 daemon 仍运行旧代码”的情况；UCI 中 `enabled` 为 0 时仍保持不启动。
 - 运行日志改为最新在上方显示；状态刷新时保持当前阅读位置。
 - 精简等待目标 PS5 上线日志：每 60 秒最多一条，并移除重复的目标 IP/MAC。
-- “负载启动前等待”的页面提示补充：pldmgr 的 Autoload 列表包含 kstuff-ng 等早期负载时，建议设为 60 秒以上，或进入主界面后手动发送负载。
+- “负载启动前等待”的页面提示补充：pldmgr 的 Autoload 列表包含 kstuff-ng 等早期负载时，建议设为 60 秒以上，或进入主界面后手动发送负载。（1.4.3 起改为按 `payload_min_total` 计算最短累计启动时间，旧的固定 60 秒提示已移除。）
 - 内置 `pldmgr.elf` 为官方 v0.6.6 原版未压缩文件（SHA-256 `43817f3d8bc7ab7fde0d38b042b16bd5593999ffca00cbcceef0d9efde087e43`）。1.4.0 的 gzip 只是存储压缩，发送前会解压，并未修改或精简 pldmgr；`external/` 载荷继续使用 gzip 压缩。
 - 补充 kstuff-ng 启动报错的上游已知问题说明，详见下文“Payload Manager 与自启动”。
 
@@ -55,12 +61,13 @@
 - 内置 `pldmgr.elf` v0.6.6（仅需勾选，无需另外上传），默认已勾选。
 - 保留原来的低影响 RA、目标 MAC 过滤和网络影响控制等行为；关闭待机监控后仍是一次性注入，完成/失败后自动关闭。
 
-> 从 1.0.0 / 更早版本手动升级时，路由器上已有的 `/etc/config/ps5blu` 可能还没有 `standby`、`payloads` 和 `payload_start_delay`。打开页面勾选 `pldmgr.elf` 与“待机监控”，填写“负载启动前等待”并保存，或在 SSH 中执行：
+> 从 1.0.0 / 更早版本手动升级时，路由器上已有的 `/etc/config/ps5blu` 可能还没有 `standby`、`payloads`、`payload_start_delay` 和 `payload_min_total`。打开页面勾选 `pldmgr.elf` 与“待机监控”，填写“负载启动前等待”和“最短累计启动时间”并保存，或在 SSH 中执行：
 >
 > ```sh
 > uci set ps5blu.main.standby='1'
 > uci add_list ps5blu.main.payloads='pldmgr.elf'
 > uci set ps5blu.main.payload_start_delay='20'
+> uci set ps5blu.main.payload_min_total='12'
 > uci commit ps5blu
 > ```
 >
@@ -78,11 +85,11 @@
   - 注入在二层按目标 MAC 过滤，其他设备的 DHCPv6 请求不会进入漏洞代码。
   - 目标尚未出现在 ARP 表时会等待；只有 IP 时会周期性 ping 目标以促使 ARP 建立。
 - 自动发送 ELF：
-  - 破解成功后，先等待“负载启动前等待”设定时间，再连接到 PS5 的 elfldr（TCP 9021），按界面列表从上到下发送勾选的 ELF。
+  - 破解成功后，等待 `max(payload_start_delay, payload_min_total - 本次 Exploit time)`，再连接到 PS5 的 elfldr（TCP 9021），按界面列表从上到下发送勾选的 ELF。
   - 本包内置 `pldmgr.elf`（v0.6.6）原版，默认已勾选；通常不需要上传任何 ELF。1.4.2 起不再压缩该文件，并禁用打包 strip（与官方 Release 的 SHA-256 一致）。
   - Payload Manager 启动后会按其自身的 Autoload 设置自动执行已配置的负载，详见“Payload Manager 与自启动”。
   - 如果 elfldr 未就绪，负载阶段会失败并记录在状态和日志中。一次性模式下注入本身已经成功后不会重试漏洞；待机模式会在端口关闭并过完冷却时间后再次尝试注入。
-- 负载启动前等待：`payload_start_delay`（默认 20 秒）让 daemon 在漏洞成功后先等待，再发送 ELF；状态区会显示倒计时，等待期间可以在已登录 PS5 后点击“立即发送负载”跳过剩余等待。PS5 开启自动登录时建议设为 5 秒，页面会给出提示。
+- 启动时机：`payload_start_delay`（破解成功后额外等待，默认 20 秒）与 `payload_min_total`（从收到第一个 Solicit 起到发送第一个 ELF 的最短累计时间，默认 12 秒）共同决定等待时间；实际等待还会受上游输出的 `Exploit time` 影响。状态区会显示倒计时，等待期间可以在已登录 PS5 后点击“立即发送负载”跳过剩余等待。
 - 网络影响控制：
   - 目标解析完成前不发送 RA。
   - RA 先使用低影响模式（M=1、O=1、路由生存期 0、不发布前缀）；20 秒内没有收到 Solicit 才自动切换到上游的完整 RA 配置。
@@ -164,8 +171,8 @@ rm -f /tmp/luci-indexcache*
 
 GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / apk）两组通用包，无需按路由器架构选择：
 
-- `luci-app-ps5blu_1.4.2-r1_all.ipk`：OpenWrt 24.10.8（opkg）。在 LuCI → 系统 → 软件包 → 上传软件包中直接上传，或执行 `opkg install /tmp/ps5blu.ipk`。
-- `luci-app-ps5blu-1.4.2-r1.apk`：OpenWrt 25.12.2（apk）。该版本自带的“上传软件包”不会给 `apk add` 传 `--allow-untrusted`，所以需要先让路由器信任本项目的 APK 公钥（只需一次）：
+- `luci-app-ps5blu_1.4.3-r1_all.ipk`：OpenWrt 24.10.8（opkg）。在 LuCI → 系统 → 软件包 → 上传软件包中直接上传，或执行 `opkg install /tmp/ps5blu.ipk`。
+- `luci-app-ps5blu-1.4.3-r1.apk`：OpenWrt 25.12.2（apk）。该版本自带的“上传软件包”不会给 `apk add` 传 `--allow-untrusted`，所以需要先让路由器信任本项目的 APK 公钥（只需一次）：
 
   ```sh
   mkdir -p /etc/apk/keys
@@ -176,7 +183,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
   如果路由器暂时没有 `curl`，可用 `uclient-fetch -O /etc/apk/keys/ps5blu-apk.pem <上面的 URL>`。导入后即可在 LuCI 中上传对应的 `.apk` 安装；也可以在路由器上执行：
 
   ```sh
-  apk add /tmp/luci-app-ps5blu-1.4.2-r1.apk
+  apk add /tmp/luci-app-ps5blu-1.4.3-r1.apk
   ```
 
   公钥文件也随 Release 一起提供；未导入公钥时，自带安装器会报 `UNTRUSTED signature`。
@@ -197,7 +204,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
 4. 保持“待机监控”勾选（默认），或取消它以使用一次性注入模式。
 5. 点击总开关。服务开始等待目标上线。
 6. 在 PS5 上执行一次“测试互联网连接”，触发 DHCPv6 请求。
-7. 注入成功后，插件会先进入“等待发送负载”阶段（默认 20 秒）。请在 PS5 上按 PS 键选择用户并进入主界面；如果已经进入主界面，可以点击页面上的“立即发送负载”跳过剩余等待。若 PS5 已开启自动登录，建议在设置中把等待改为 5 秒。
+7. 注入成功后，插件会进入“等待发送负载”阶段（默认按 `payload_min_total` 保证从 Solicit 起累计约 12 秒，同时不低于 `payload_start_delay`）。请在 PS5 上按 PS 键选择用户并进入主界面；如果已经进入主界面，可以点击页面上的“立即发送负载”跳过剩余等待。若仍出现过早发送，可适当增大“最短累计启动时间”。
 8. 查看状态和日志。等待结束或点击按钮后，插件会连接 9021 发送负载；一次性模式下随后自动停止，待机模式下回到端口监控。
 9. 如果 Payload Manager 已经配置了 Autoload，发送 `pldmgr.elf` 后它会自动执行那些 ELF。
 
@@ -207,7 +214,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
 - **一次性模式**：`standby=0` 时，`exploit.py` 进程结束（成功、超时、失败）后，daemon 立即把 `/etc/config/ps5blu` 的 `enabled` 置 0；随后仍会完成 RA 撤销、恢复 odhcpd 和负载发送。该模式适合“只破解一次”。
 - **手动停止**：通过界面关闭时，后端先置 `enabled=0` 再停止服务；如果漏洞进程已经成功并进入负载阶段，当前正在发送的负载会完成文件写入，后续负载不再尝试；如果是在“等待发送负载”阶段停止，则不会开始发送负载。待机监控期间停止不会修改 UCI（界面停止路径本身会先置 0）。
 - **等待阶段**：在目标 ARP 解析成功之前不发送任何 RA；等待时间不包含在“单次注入超时”内。待机模式会先判断 pldmgr / elfldr 端口，再决定是否注入。
-- **负载启动前等待**：漏洞成功且配置了至少一个负载后，daemon 先进入 `payload_wait` 阶段，按 `payload_start_delay` 倒计时，再开始发送第一个 ELF。等待期间不发送 RA；一次性模式下 `enabled` 已在漏洞结束时置 0，待机模式下保持 1。等待期间点击“立即发送负载”会跳过剩余时间；`payload_start_delay=0` 时不等待。插件无法从网络判断 PS5 是否已登录/进入主界面，需要把等待时间设得足够长，或在登录后手动点击按钮。PS5 开启自动登录时可把等待设为 5 秒。
+- **负载启动前等待**：漏洞成功且配置了至少一个负载后，daemon 先进入 `payload_wait` 阶段。等待时间按本次破解输出的 `Exploit time` 计算：`max(payload_start_delay, payload_min_total - exploit_elapsed)`；只有 `payload_min_total=0` 且 `payload_start_delay=0` 时才完全不等待。等待期间不发送 RA；一次性模式下 `enabled` 已在漏洞结束时置 0，待机模式下保持 1。等待期间点击“立即发送负载”会跳过剩余时间。插件无法从网络可靠判断 PS5 是否已登录/进入主界面；若自动登录较慢或 pldmgr 页面仍被切走，可增大 `payload_min_total` 或改用登录后手动发送。
 - **超时**：超时从 `exploit.py` 启动时开始计时，默认 900 秒，覆盖等待 Solicit、已触发后的重试和连接 9020/9021 的时间；负载启动前等待在注入结束后进行，不计入该超时。待机模式下超时后不会关闭开关，而是在 15 秒后重试。
 - **失败处理**：一次性模式下配置错误、目标冲突、注入失败、超时、elfldr 失败都会自动关闭；待机模式下注入/负载失败不会关闭开关，会等待下一次重试。界面停止路径始终先把 `enabled` 置 0。如果一次性模式自动关闭 UCI 失败，状态中会出现“未能自动关闭”警告，此时请手动关闭开关。
 - **RA 模式**：页面不提供选项，使用 `auto`：低影响 RA 20 秒 → 完整 RA；这已经能兼容上游流程。如果网络中有其他 IPv6 设备，注入窗口内仍可能看到路由通告；待机监控时不发送。
@@ -225,7 +232,7 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
 - 完全“无任何提示”无法由本插件保证：关闭浏览器后，pldmgr 仍可能显示 PS5 系统通知（例如启动通知；当 `autoload_delay > 0` 时还可能有自启动倒计时通知）。把自启动延迟设为 0 可跳过倒计时，但启动通知仍可能由 pldmgr 自己发出。
 - 这些设置保存在 PS5 侧 pldmgr 的配置中；本插件只负责发送 ELF，不能远程修改 pldmgr 的 Autoload / 浏览器设置。
 - 1.2.0 的“负载启动前等待”/“立即发送负载”用于避免 pldmgr 启动过早：如果在 PS5 仍停留在用户选择界面时就发送 `pldmgr.elf`，它的 Autoload 会立即开始，排在前面的负载（例如 kstuff）可能因系统尚未进入主界面而失败。请先登录进入主界面后再发送。若登录后仍出现某个 ELF 未启动，请查看 pldmgr 的 Autoload 状态/日志确认原因；pldmgr 源码本身只跳过它自己，不会主动跳过 kstuff。
-- **kstuff-ng 报 `problem encountered on core_main.c line 125/162`**：这是 kstuff-ng 自身的已知问题，不是 pldmgr 被精简或插件发送的 ELF 损坏。`core_main.c:162` 对应 `kmalloc_add_block()` 中 32 次内核内存分配都失败后的 `die()`；上游 [EchoStretch/kstuff-ng#100](https://github.com/EchoStretch/kstuff-ng/issues/100) 有 `ps5-blu-point` + 13.60 的相同报告，讨论认为与启动早期内存压力/时机有关，有用户等待约 60 秒后可以加载。另见 [kstuff-ng v1.06 发布说明](https://github.com/EchoStretch/kstuff-ng/releases/tag/v1.06)：13.60 的 `kstuff.elf` 在该版本尚未经实机测试，遇到问题可回退 v1.05。可先将“负载启动前等待”调到 **60 秒以上**，或等 PS5 完全进入主界面后再点“立即发送负载”；如仍失败，请带上 kstuff-ng 版本和 klog 到上游 issue 反馈。本插件只负责发送 ELF，无法修复 kstuff-ng 的内存分配问题。
+- **kstuff-ng 报 `problem encountered on core_main.c line 125/162`**：这是 kstuff-ng 自身的已知问题，不是 pldmgr 被精简或插件发送的 ELF 损坏。`core_main.c:162` 对应 `kmalloc_add_block()` 中 32 次内核内存分配都失败后的 `die()`；上游 [EchoStretch/kstuff-ng#100](https://github.com/EchoStretch/kstuff-ng/issues/100) 有 `ps5-blu-point` + 13.60 的相同报告，讨论认为与启动早期内存压力/时机有关。另见 [kstuff-ng v1.06 发布说明](https://github.com/EchoStretch/kstuff-ng/releases/tag/v1.06)：13.60 的 `kstuff.elf` 在该版本尚未经实机测试，遇到问题可回退 v1.05。1.4.3 用 `payload_min_total` 避免 pldmgr 在 PS5 主界面就绪前启动，让总等待时间不随上游加速而缩短；它不改变 kstuff-ng 自身的内存分配行为。若 kstuff v1.05 在累计时间约 12 秒时仍失败，请带上 kstuff-ng 版本和 klog 到上游 issue 反馈。本插件只负责发送 ELF，无法修复 kstuff-ng 的内存分配问题。
 
 ## 验证情况
 
@@ -242,6 +249,8 @@ GitHub Releases 提供 OpenWrt 24.10.8（`ipk` / opkg）和 25.12.2（`apk` / ap
 - 1.3.0 的 OpenWrt 24.10.8 `ipk` 和 25.12.2 `apk` 由 GitHub Actions 的 OpenWrt SDK 构建为 `all`/`noarch` 通用包；工作流对 APK 使用项目私钥逐包签名，并在构建阶段用 `apk verify` 校验。
 - 1.3.0 实机验证（aarch64_generic 路由器，安装通用 APK）：导入 `ps5blu-apk.pem` 后 `apk verify` 通过；卸载旧包后通过 LuCI 内置安装流程调用的 `/usr/libexec/package-manager-call install <apk>` 安装成功、服务自动运行，已有 `/etc/config/ps5blu` 配置与负载文件保持不被覆盖。
 - 1.4.0 离线验证：Python 语法/导入检查、全部 56 个固件的 GOT leak 包构造检查、LuCI JavaScript 语法检查通过；插件 Release 查询（`releases/latest` 重定向）与上游提交查询均已实际验证；raw socket 权限自检在受限环境返回正确的 `CAP_NET_RAW` 提示；gzip 载荷发送/解压的 SHA-256 与原始文件一致；日志轮转配置检查通过。1.4.0 同步上游 main `563a404`，尚未在本项目测试路由器上重新完成整套实机注入。
+- 1.4.2 本地验证：GitHub Actions 的 24.10.8 `ipk` 与 25.12.2 `apk` 均构建为通用包；在 aarch64_generic 路由器上安装后 `pldmgr.elf` 与官方 v0.6.6 的 SHA-256 一致（`43817f...`），升级会自动重启 daemon；日志倒序、等待日志节流和提示文本在页面验证通过。
+- 1.4.3 本地验证：daemon 能解析上游 `Exploit time` 输出并计算 `max(payload_start_delay, payload_min_total - exploit_elapsed)`，Python/JavaScript 语法检查与 7 个等待计算用例通过；页面显示“最短累计启动时间”字段，本地测试路由器已热部署（`payload_start_delay=1`、`payload_min_total=12`），等待真实 PS5 复测。
 
 真实 PS5 上已确认 DHCPv6 越狱和 ELF 发送可用；1.1.0 的实机反馈显示，在 PS5 还停留在用户选择界面时发送 `pldmgr.elf` 会让它过早执行 Autoload，导致部分 ELF 未完整加载。1.2.0/1.3.0 已通过“负载启动前等待”（默认 20 秒）和“立即发送负载”来规避这一问题，建议在真实 PS5 上按“使用步骤”验证；2.00–13.60 各固件的偏移兼容性仍按上游说明自行测试并承担风险。
 

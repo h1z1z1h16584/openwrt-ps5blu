@@ -92,7 +92,7 @@ const callSave = rpc.declare({
 	method: 'save',
 	params: [
 		'iface', 'firmware', 'target_ip', 'target_mac', 'timeout',
-		'payload_wait', 'payload_delay', 'payload_start_delay', 'pause_odhcpd',
+		'payload_wait', 'payload_delay', 'payload_start_delay', 'payload_min_total', 'pause_odhcpd',
 		'standby', 'verbose', 'payloads'
 	],
 	reject: true
@@ -204,6 +204,7 @@ function readConfigFromUci() {
 		payload_wait: parseUciInt(values.payload_wait, 45),
 		payload_delay: parseUciInt(values.payload_delay, 2),
 		payload_start_delay: parseUciInt(values.payload_start_delay, 20),
+            payload_min_total: parseUciInt(values.payload_min_total, 12),
 		pause_odhcpd: toBool(values.pause_odhcpd, true),
 		standby: toBool(values.standby, true),
 		verbose: toBool(values.verbose, false)
@@ -321,6 +322,7 @@ return view.extend({
 		let payloadWaitInput = null;
 		let payloadDelayInput = null;
 		let payloadStartDelayInput = null;
+		let payloadMinTotalInput = null;
 		let payloadNowButton = null;
 		let pldmgrUpdateText = null;
 		let pldmgrUpdateButton = null;
@@ -389,6 +391,11 @@ return view.extend({
 				return false;
 			}
 
+			if (!inRange(config.payload_min_total, 0, 600)) {
+				notify('最短累计启动时间必须是 0–600 之间的整数。', 'error');
+				return false;
+			}
+
 			const missing = payloadState.filter(function(entry) {
 				return entry.checked && !entry.exists;
 			});
@@ -423,6 +430,7 @@ return view.extend({
 				String(config.payload_wait),
 				String(config.payload_delay),
 				String(config.payload_start_delay),
+				String(config.payload_min_total),
 				config.pause_odhcpd ? '1' : '0',
 				config.standby ? '1' : '0',
 				config.verbose ? '1' : '0',
@@ -1207,6 +1215,18 @@ return view.extend({
 		});
 		configControls.push(payloadStartDelayInput);
 
+		payloadMinTotalInput = E('input', {
+			type: 'number',
+			class: 'cbi-input-text',
+			style: 'width:140px',
+			min: '0',
+			max: '600',
+			step: '1',
+			value: config.payload_min_total,
+            change: numberChangeHandler('payload_min_total', 12)
+		});
+		configControls.push(payloadMinTotalInput);
+
 		pauseOdhcpdInput = E('input', {
 			type: 'checkbox',
 			class: 'cbi-input-checkbox',
@@ -1384,7 +1404,8 @@ return view.extend({
 			row('目标 IP', targetIpInput, '可选，IPv4。与 MAC 至少填写一个。'),
 			row('目标 MAC', targetMacInput, '可选，支持 AA:BB:CC:DD:EE:FF 或 AA-BB-CC-DD-EE-FF。两者同时填写时会通过 ARP 严格校验为同一台设备。'),
 			row('单次注入超时（秒）', timeoutInput, '范围 30–86400，默认 900。'),
-			row('负载启动前等待（秒）', payloadStartDelayInput, '范围 0–600，默认 20。破解成功后等待该时间再发送 ELF，给 PS5 用户登录并进入主界面留出时间；若 PS5 已开启“自动登录”，可设为 5 秒；如果 pldmgr 的 Autoload 列表包含 kstuff-ng 等早期负载，建议设为 60 秒以上，或进入主界面后手动发送负载。若开机停在用户选择界面，请在此时间内在 PS5 上按 PS 键登录。等待期间可在状态栏点击“立即发送负载”跳过。'),
+			row('负载启动前等待（秒）', payloadStartDelayInput, '范围 0–600，默认 20。破解成功后等待该时间再发送 ELF，给 PS5 用户登录并进入主界面留出时间；若 PS5 已开启“自动登录”，可设为 5 秒或更小。实际等待还会受下一项“最短累计启动时间”约束。若开机停在用户选择界面，请在此时间内在 PS5 上按 PS 键登录。等待期间可在状态栏点击“立即发送负载”跳过。'),
+			row('最短累计启动时间（秒）', payloadMinTotalInput, '范围 0–600，默认 11，0 表示关闭。从收到第一个 DHCPv6 Solicit 起计算，到发送第一个 ELF 为止至少等待该时间。上游加速破解后，固定等待可能来不及等 PS5 自动登录并进入主界面，导致 pldmgr 页面被系统切走；daemon 会读取上游输出的 Exploit time 并自动补足差额。'),
 			row('elfldr 等待（秒）', payloadWaitInput, '范围 1–600，默认 45。等待第一个 ELF 端口就绪。'),
 			row('负载间隔（秒）', payloadDelayInput, '范围 0–100，默认 2。相邻负载之间的等待。'),
 			row('IPv6 服务', pauseOdhcpdField, '开启后，注入期间会暂停 odhcpd 并在结束后自动恢复。若局域网仍在使用 IPv6，请注意该短暂影响。'),
@@ -1399,7 +1420,7 @@ return view.extend({
 
 		const payloadSection = E('div', { class: 'cbi-section' }, [
 			E('h3', {}, '负载管理'),
-			E('div', { class: 'cbi-value-description' }, '勾选的 ELF 会在破解成功后，按列表从上到下的顺序发送到 PS5 的 elfldr（TCP 9021）。本包已内置 pldmgr.elf 并默认勾选；为节省闪存，内置 pldmgr 以 gzip 压缩存放，发送时会自动解压（手动取用请先解压）。Payload Manager 启动后会按其自启动设置自动执行。其他 ELF 按需勾选，新上传的文件会追加到列表末尾。'),
+			E('div', { class: 'cbi-value-description' }, '勾选的 ELF 会在破解成功后，按列表从上到下的顺序发送到 PS5 的 elfldr（TCP 9021）。本包已内置 pldmgr.elf 并默认勾选；1.4.2 起内置的是官方 v0.6.6 原版未压缩文件。Payload Manager 启动后会按其自启动设置自动执行。其他 ELF 按需勾选，新上传的文件会追加到列表末尾。'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:8px;margin:8px 0'
 			}, [

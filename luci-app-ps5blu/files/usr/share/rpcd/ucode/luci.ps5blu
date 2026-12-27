@@ -16,7 +16,7 @@ const PLDMGR_VERSION = '0.6.6';
 const PLDMGR_REPO_URL = 'https://github.com/itsPLK/ps5-payload-manager';
 const PLDMGR_UPDATE_CACHE = '/tmp/ps5blu-pldmgr-update.json';
 const PLDMGR_UPDATE_TTL = 21600;
-const PLUGIN_VERSION_FALLBACK = '1.4.2';
+const PLUGIN_VERSION_FALLBACK = '1.4.3';
 const PLUGIN_VERSION_PATH = '/usr/libexec/ps5blu/version';
 const PLUGIN_REPO_URL = 'https://github.com/ssfly33/openwrt-ps5blu';
 const PLUGIN_UPDATE_CACHE = '/tmp/ps5blu-plugin-update.json';
@@ -287,6 +287,9 @@ function validate_config(values, require_target) {
 	if (!valid_int_range(values.payload_start_delay ?? '20', 0, 600))
 		return '负载启动前等待必须是 0–600 之间的整数';
 
+        if (!valid_int_range(values.payload_min_total ?? '12', 0, 600))
+		return '最短累计启动时间必须是 0–600 之间的整数';
+
 	for (let name in payloads) {
 		if (!valid_payload_name(name))
 			return '负载文件名无效：' + name;
@@ -309,6 +312,7 @@ function save_config(request) {
 		payload_wait: sprintf('%s', args.payload_wait ?? '45'),
 		payload_delay: sprintf('%s', args.payload_delay ?? '2'),
 		payload_start_delay: sprintf('%s', args.payload_start_delay ?? '20'),
+            payload_min_total: sprintf('%s', args.payload_min_total ?? '12'),
 		pause_odhcpd: is_true(args.pause_odhcpd) ? '1' : '0',
 		standby: is_true(args.standby ?? '1') ? '1' : '0',
 		verbose: is_true(args.verbose) ? '1' : '0',
@@ -341,6 +345,7 @@ function save_config(request) {
 	uci.set(CONFIG, SECTION, 'payload_wait', values.payload_wait);
 	uci.set(CONFIG, SECTION, 'payload_delay', values.payload_delay);
 	uci.set(CONFIG, SECTION, 'payload_start_delay', values.payload_start_delay);
+	uci.set(CONFIG, SECTION, 'payload_min_total', values.payload_min_total);
 	uci.set(CONFIG, SECTION, 'pause_odhcpd', values.pause_odhcpd);
 	uci.set(CONFIG, SECTION, 'standby', values.standby);
 	uci.set(CONFIG, SECTION, 'verbose', values.verbose);
@@ -763,6 +768,7 @@ const methods = {
 			payload_wait: '45',
 			payload_delay: '2',
 			payload_start_delay: '20',
+        payload_min_total: '12',
 			pause_odhcpd: '1',
 			standby: '1',
 			verbose: '0',

@@ -17,7 +17,10 @@ for the target to come online and injects again.
 A configurable delay before payload delivery gives the PS5 user time to log in
 first.  PLDMGR starts its autoload immediately when launched, so sending it at
 the user selection screen would start payloads before the home screen exists.
-The LuCI page can end the wait early with a manual trigger.
+The LuCI page can end the wait early with a manual trigger.  An optional
+minimum total startup time is measured from the start of the exploit (the
+upstream `Exploit time` line), so faster upstream exploit releases do not
+shorten the total time the PS5 has to reach its home screen.
 """
 
 import glob
@@ -57,6 +60,7 @@ WAIT_TARGET_LOG_INTERVAL = 60.0
 
 PAYLOAD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.elf$")
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+EXPLOIT_TIME_RE = re.compile(r"Exploit time:\s*([0-9]+(?:\.[0-9]+)?)s")
 
 log = logging.getLogger("ps5blu")
 STOP = threading.Event()
@@ -315,6 +319,7 @@ def load_config():
         "payload_wait": integer("payload_wait", 45, 1, 600),
         "payload_delay": integer("payload_delay", 2, 0, 100),
         "payload_start_delay": integer("payload_start_delay", 20, 0, 600),
+        "payload_min_total": integer("payload_min_total", 12, 0, 600),
         "pause_odhcpd": boolean("pause_odhcpd", True),
         "standby": boolean("standby", True),
         "verbose": boolean("verbose", False),
@@ -845,6 +850,7 @@ def run_exploit(proc, timeout_seconds):
         "timed_out": False,
         "error": None,
         "last_line": "",
+        "exploit_elapsed": None,
     }
 
     def reader():
@@ -855,6 +861,9 @@ def run_exploit(proc, timeout_seconds):
                     continue
                 log.info("[exploit] %s", line)
                 result["last_line"] = line
+                match = EXPLOIT_TIME_RE.search(line)
+                if match:
+                    result["exploit_elapsed"] = float(match.group(1))
                 stage = milestone_message(line)
                 if stage:
                     update_state(message=stage)
@@ -923,6 +932,7 @@ def inject(cfg, target, auto_disable=True):
         "rc": None,
         "error": None,
         "last_line": "",
+        "exploit_elapsed": None,
         "auto_disable_failed": False,
     }
     proc = None
@@ -1119,7 +1129,17 @@ def send_payloads(cfg, target, keep_armed=False):
     return results, "partial", "部分负载未发送。" + suffix
 
 
-def wait_before_payloads(cfg):
+def compute_payload_wait_seconds(cfg, exploit_elapsed=None):
+    """Return the post-exploit wait, honoring the minimum total startup time."""
+    configured = max(0.0, float(cfg.get("payload_start_delay", 0) or 0))
+    minimum_total = max(0.0, float(cfg.get("payload_min_total", 0) or 0))
+    if minimum_total <= 0:
+        return configured
+    elapsed = max(0.0, float(exploit_elapsed or 0.0))
+    return max(configured, minimum_total - elapsed)
+
+
+def wait_before_payloads(cfg, exploit_elapsed=None):
     """Give the PS5 user time to log in before an ELF can start its autoload.
 
     PLDMGR starts its autoload sequence as soon as it is launched.  On a cold
@@ -1128,7 +1148,7 @@ def wait_before_payloads(cfg):
     early.  Wait a configurable amount of time; the LuCI page can trigger the
     wait to end immediately.  Returns False when the service was stopped.
     """
-    delay = cfg["payload_start_delay"]
+    delay = compute_payload_wait_seconds(cfg, exploit_elapsed)
     if delay <= 0:
         return True
 
@@ -1139,7 +1159,15 @@ def wait_before_payloads(cfg):
 
     deadline = time.monotonic() + delay
     last_remaining = None
-    log.info("负载启动前等待 %d 秒，请先登录 PS5；也可在 LuCI 点击“立即发送负载”", delay)
+    if exploit_elapsed is None:
+        timing = "破解耗时未知"
+    else:
+        timing = "本次破解耗时 %.1f 秒" % exploit_elapsed
+    log.info(
+        "负载启动前等待 %.1f 秒（%s；最短累计启动时间 %.0f 秒），"
+        "请先登录 PS5；也可在 LuCI 点击“立即发送负载”",
+        delay, timing, float(cfg.get("payload_min_total", 0) or 0),
+    )
 
     while True:
         if STOP.is_set():
@@ -1302,7 +1330,7 @@ def run_standby(cfg):
             return 0
 
         if cfg["payloads"]:
-            if not wait_before_payloads(cfg):
+            if not wait_before_payloads(cfg, result.get("exploit_elapsed")):
                 finalize(
                     "stopped", "stopped",
                     "已手动停止（等待发送负载阶段）。",
@@ -1355,10 +1383,11 @@ def run_daemon(cfg):
     )
     log.info(
         "配置：iface=%s firmware=%s target_ip=%s target_mac=%s payloads=%s "
-        "timeout=%s payload_start_delay=%s pause_odhcpd=%s standby=%s",
+        "timeout=%s payload_start_delay=%s payload_min_total=%s "
+        "pause_odhcpd=%s standby=%s",
         cfg["iface"], cfg["firmware"], cfg["target_ip"] or "(自动)",
         cfg["target_mac"] or "(自动)", ", ".join(cfg["payloads"]) or "(无)",
-        cfg["timeout"], cfg["payload_start_delay"],
+        cfg["timeout"], cfg["payload_start_delay"], cfg["payload_min_total"],
         "yes" if cfg["pause_odhcpd"] else "no",
         "yes" if cfg["standby"] else "no",
     )
@@ -1444,7 +1473,7 @@ def run_daemon(cfg):
         log.info("破解成功，未配置负载")
         return 0
 
-    if not wait_before_payloads(cfg):
+    if not wait_before_payloads(cfg, result.get("exploit_elapsed")):
         message = "破解成功，但已收到停止请求：未发送负载。注入已关闭。"
         if auto_disable_failed:
             message += "警告：自动关闭 UCI enabled 失败，请手动关闭。"
