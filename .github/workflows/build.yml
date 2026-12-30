@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.openwrt.version }},${{ matrix.openwrt.format }}, universal)
+    name: Build (${{ matrix.openwrt.version }}, ${{ matrix.openwrt.format }}, universal)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -50,7 +50,7 @@ jobs:
           mkdir -p dist
           mapfile -t packages < <(
             find bin -type f \
-              \(-name 'luci-app-ps5blu-*.apk' -o -name 'luci-app-ps5blu_*.ipk'\) \
+              \( -name 'luci-app-ps5blu-*.apk' -o -name 'luci-app-ps5blu_*.ipk' \) \
               -print | sort
           )
           if [ "${#packages[@]}" -ne 1 ]; then
@@ -135,4 +135,7 @@ jobs:
           ls -lh
 
       - name: Publish release
-        uses: softprops/action-gh-release@
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true
