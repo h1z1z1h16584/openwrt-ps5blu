@@ -42,6 +42,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GHCR_PAT }}
 
+      # ── Solution 2 core: pre-pull SDK image to local Docker daemon ──
+      - name: Pre-pull OpenWrt SDK image
+        run: |
+          docker pull ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}
+
+      # ── Solution 2 core: switch Buildx driver to docker (reuse local image store) ──
+      - name: Configure Buildx to use local Docker daemon
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+
       - name: Build package
         uses: openwrt/gh-action-sdk@main
 
@@ -75,8 +86,6 @@ jobs:
           printf '%s\n' "$PRIVATE_KEY" > signing-key.pem
           chmod 600 signing-key.pem
 
-          # Fail before publishing if the GitHub secret is not the key whose
-          # public half is shipped in keys/ps5blu-apk.pem.
           openssl pkey -in signing-key.pem -pubout -outform DER \
             | sha256sum | awk '{print $1}' > .signing-key.sha256
           openssl pkey -pubin -in keys/ps5blu-apk.pem -outform DER \
