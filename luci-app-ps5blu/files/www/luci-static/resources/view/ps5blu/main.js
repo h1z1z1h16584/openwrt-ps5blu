@@ -529,7 +529,7 @@ return view.extend({
 			if (isLocked())
 				return;
 
-			if (!window.confirm('Delete payload "' + name + '"?')
+			if (!window.confirm('Delete payload "' + name + '"?'))
 				return;
 
 			operationBusy = true;
