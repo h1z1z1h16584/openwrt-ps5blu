@@ -10,7 +10,7 @@
 const CONFIG = 'ps5blu';
 const SECTION = 'main';
 const PAYLOAD_DIR = '/etc/ps5-blu-point/payloads';
-const PROJECT_URL = 'https://github.com/ssfly33/openwrt-ps5blu';
+const PROJECT_URL = 'https://github.com/h1z1z1h16584/openwrt-ps5blu';
 const PLUGIN_RELEASES_URL = PROJECT_URL + '/releases';
 const PS5BLU_URL = 'https://github.com/Gl0ttis/ps5-blu-point';
 const ELFLDR_URL = 'https://github.com/ps5-payload-dev/elfldr';
@@ -204,7 +204,7 @@ function readConfigFromUci() {
 		payload_wait: parseUciInt(values.payload_wait, 45),
 		payload_delay: parseUciInt(values.payload_delay, 2),
 		payload_start_delay: parseUciInt(values.payload_start_delay, 20),
-		payload_min_total: parseUciInt(values.payload_min_total, 15),
+		    payload_min_total: parseUciInt(values.payload_min_total, 15),
 		pause_odhcpd: toBool(values.pause_odhcpd, true),
 		standby: toBool(values.standby, true),
 		verbose: toBool(values.verbose, false)
@@ -1508,7 +1508,7 @@ return view.extend({
 					href: PROJECT_URL,
 					target: '_blank',
 					rel: 'noopener'
-				}, 'ssfly33/openwrt-ps5blu'),
+				}, 'h1z1z1h16584/openwrt-ps5blu'),
 				E('br', {}),
 				'Components and upstream: ',
 				E('a', {
