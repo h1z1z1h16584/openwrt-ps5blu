@@ -49,6 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -rf bin dist
           IMAGE="ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}"
           docker run --rm \
             -v "$PWD:/feed" \
@@ -62,16 +63,34 @@ jobs:
               cd /builder
               [ ! -d ./scripts ] && ./setup.sh
 
+              # Ensure feeds.conf exists so base/packages/luci indexes are built
+              if [ ! -f feeds.conf ] && [ -f feeds.conf.default ]; then
+                cp feeds.conf.default feeds.conf
+              fi
+
               # Copy the package into the SDK package tree
+              rm -rf /builder/package/luci-app-ps5blu
               cp -r /feed/luci-app-ps5blu /builder/package/
 
-              # Refresh feeds and install dependencies
-              ./scripts/feeds update packages luci
-              make defconfig
+              # Refresh all feeds and install dependencies before defconfig
+              ./scripts/feeds update -a
+              ./scripts/feeds install -p luci luci-base || true
               ./scripts/feeds install luci-app-ps5blu
 
-              # Compile the package
-              make package/luci-app-ps5blu/compile -j$(nproc)
+              # Explicitly enable the package before resolving defconfig
+              grep -v "^CONFIG_PACKAGE_luci-app-ps5blu=" .config > .config.tmp 2>/dev/null || true
+              mv .config.tmp .config
+              echo "CONFIG_PACKAGE_luci-app-ps5blu=m" >> .config
+              make defconfig
+
+              # Compile the package; retry verbose/single-threaded on failure
+              if ! make package/luci-app-ps5blu/compile -j"$(nproc)" V=s; then
+                echo "=== Retrying single-threaded with V=sc ==="
+                make package/luci-app-ps5blu/compile -j1 V=sc || true
+                echo "=== Build logs ==="
+                find /builder/logs -type f -exec head -n 200 {} + 2>/dev/null || true
+                exit 1
+              fi
 
               # Copy built artifacts back to the mounted /artifacts directory
               mkdir -p /artifacts/bin
