@@ -11,9 +11,7 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
 include $(INCLUDE_DIR)/package.mk
 
-# pldmgr.elf is a prebuilt PS5 payload. OpenWrt's packaging step runs RSTRIP
-# over the staged files by default, which silently strips this ELF. Keep the
-# bundled binary byte-for-byte identical to the official v0.5.2 release.
+# pldmgr.elf is a prebuilt PS5 payload. Keep it byte-for-byte identical to v0.5.2.
 STRIP:=:
 RSTRIP:=:
 
@@ -62,7 +60,11 @@ define Package/luci-app-ps5blu/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/etc/init.d/ps5blu $(1)/etc/init.d/ps5blu
 
 	$(INSTALL_DIR) $(1)/etc/ps5-blu-point/payloads
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/etc/ps5-blu-point/payloads/pldmgr.elf $(1)/etc/ps5-blu-point/payloads/pldmgr.elf
+	if [ -f "$(PKG_BUILD_DIR)/etc/ps5-blu-point/payloads/pldmgr.elf" ]; then \
+		$(INSTALL_DATA) $(PKG_BUILD_DIR)/etc/ps5-blu-point/payloads/pldmgr.elf $(1)/etc/ps5-blu-point/payloads/pldmgr.elf; \
+	else \
+		echo "WARNING: pldmgr.elf not found in files/; skipping bundled payload" >&2; \
+	fi
 
 	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu
 	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu/chains
