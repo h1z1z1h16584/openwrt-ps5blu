@@ -42,19 +42,31 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # ── Solution 2 core: pre-pull SDK image to local Docker daemon ──
       - name: Pre-pull OpenWrt SDK image
+        run: docker pull ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}
+
+      - name: Build package (manual)
+        shell: bash
         run: |
-          docker pull ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}
-
-      # ── Solution 2 core: switch Buildx driver to docker (reuse local image store) ──
-      - name: Configure Buildx to use local Docker daemon
-        uses: docker/setup-buildx-action@v3
-        with:
-          driver: docker
-
-      - name: Build package
-        uses: openwrt/gh-action-sdk@main
+          set -euo pipefail
+          IMAGE="ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}"
+          docker run --rm \
+            -v "$PWD:/feed" \
+            -v "$PWD:/artifacts" \
+            -e FEEDNAME=ps5blu \
+            -e PACKAGES=luci-app-ps5blu \
+            -e V=s \
+            "$IMAGE" \
+            bash -c '
+              set -euo pipefail
+              cd /builder
+              [ ! -d ./scripts ] && ./setup.sh
+              cd /feed
+              ./scripts/feeds update packages luci
+              make defconfig
+              ./scripts/feeds install luci-app-ps5blu
+              make package/luci-app-ps5blu/compile -j$(nproc)
+            '
 
       - name: Collect universal package
         shell: bash
