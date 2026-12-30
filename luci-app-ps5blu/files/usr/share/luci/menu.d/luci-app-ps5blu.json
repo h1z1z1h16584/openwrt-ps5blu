@@ -1,6 +1,6 @@
 {
 	"admin/services/ps5blu": {
-		"title": "PS5 破解",
+		"title": "PS5 Jailbreak",
 		"action": {
 			"type": "view",
 			"path": "ps5blu/main"
