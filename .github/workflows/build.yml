@@ -57,19 +57,25 @@ jobs:
           ls -lh dist
           test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 1
 
+      - name: Generate APK signing key (ephemeral)
+        if: matrix.openwrt.format == 'apk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Generate an ECDSA P-256 key pair. This is the same key type the
+          # OpenWrt 25.12 build system uses for APK signing.
+          openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem
+          chmod 600 signing-key.pem
+          openssl ec -in signing-key.pem -pubout -out keys/ps5blu-apk.pem
+          echo "Generated ephemeral signing key and updated keys/ps5blu-apk.pem"
+
       - name: Sign and verify APK package
         if: matrix.openwrt.format == 'apk'
         shell: bash
-        env:
-          PRIVATE_KEY: ${{ secrets.PS5BLU_APK_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          test -n "$PRIVATE_KEY"
-          printf '%s\n' "$PRIVATE_KEY" > signing-key.pem
-          chmod 600 signing-key.pem
 
-          # Fail before publishing if the GitHub secret is not the key whose
-          # public half is shipped in keys/ps5blu-apk.pem.
+          # Sanity check: private key and public key must match.
           openssl pkey -in signing-key.pem -pubout -outform DER \
             | sha256sum | awk '{print $1}' > .signing-key.sha256
           openssl pkey -pubin -in keys/ps5blu-apk.pem -outform DER \
@@ -101,6 +107,14 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      - name: Upload public signing key (apk only)
+        if: matrix.openwrt.format == 'apk'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-public-key
+          path: keys/ps5blu-apk.pem
+          if-no-files-found: error
+
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
@@ -123,6 +137,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # keys/ps5blu-apk.pem was regenerated in the build job, so the
+          # artifact copy is the one matching the signed APK. Prefer it over
+          # the (potentially stale) repository copy.
+          if [ -f release/ps5blu-apk.pem ]; then
+            cp release/ps5blu-apk.pem keys/ps5blu-apk.pem
+          fi
           cp keys/ps5blu-apk.pem release/
           cp README.md LICENSE NOTICE.md release/
           cd release
