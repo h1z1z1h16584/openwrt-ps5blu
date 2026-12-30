@@ -15,7 +15,7 @@ const PLUGIN_RELEASES_URL = PROJECT_URL + '/releases';
 const PS5BLU_URL = 'https://github.com/Gl0ttis/ps5-blu-point';
 const ELFLDR_URL = 'https://github.com/ps5-payload-dev/elfldr';
 const PLDMGR_URL = 'https://github.com/itsPLK/ps5-payload-manager';
-const PLDMGR_VERSION = '0.6.6';
+const PLDMGR_VERSION = '0.5.2';
 
 const callStatus = rpc.declare({
 	object: 'luci.ps5blu',
