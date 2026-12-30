@@ -1,6 +1,152 @@
+name: Build OpenWrt packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.openwrt.version }}, ${{ matrix.openwrt.format }}, universal)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        openwrt:
+          - version: "24.10.8"
+            format: "ipk"
+          - version: "25.12.2"
+            format: "apk"
+    env:
+      ARCH: x86_64-${{ matrix.openwrt.version }}
+      FEEDNAME: ps5blu
+      PACKAGES: luci-app-ps5blu
+      V: s
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Log in to ghcr.io
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── Solution 2 core: pre-pull SDK image to local Docker daemon ──
+      - name: Pre-pull OpenWrt SDK image
+        run: |
+          docker pull ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}
+
+      # ── Solution 2 core: switch Buildx driver to docker (reuse local image store) ──
+      - name: Configure Buildx to use local Docker daemon
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+
+      - name: Build package
+        uses: openwrt/gh-action-sdk@main
+
+      - name: Collect universal package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          mapfile -t packages < <(
+            find bin -type f \
+              \( -name 'luci-app-ps5blu-*.apk' -o -name 'luci-app-ps5blu_*.ipk' \) \
+              -print | sort
+          )
+          if [ "${#packages[@]}" -ne 1 ]; then
+            echo "Expected exactly one luci-app-ps5blu package, found ${#packages[@]}" >&2
+            printf '%s\n' "${packages[@]}" >&2 || true
+            exit 1
+          fi
+          cp -v "${packages[0]}" dist/
+          ls -lh dist
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 1
+
+      - name: Sign and verify APK package
+        if: matrix.openwrt.format == 'apk'
+        shell: bash
+        env:
+          PRIVATE_KEY: ${{ secrets.PS5BLU_APK_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_KEY"
+          printf '%s\n' "$PRIVATE_KEY" > signing-key.pem
+          chmod 600 signing-key.pem
+
+          openssl pkey -in signing-key.pem -pubout -outform DER \
+            | sha256sum | awk '{print $1}' > .signing-key.sha256
+          openssl pkey -pubin -in keys/ps5blu-apk.pem -outform DER \
+            | sha256sum | awk '{print $1}' > .public-key.sha256
+          diff -u .public-key.sha256 .signing-key.sha256
+
+          apk_file=$(find dist -maxdepth 1 -type f -name '*.apk' -print -quit)
+          test -n "$apk_file"
+          echo "Signing: $apk_file"
+
+          docker run --rm --user 0:0 \
+            -v "$PWD:/work" -w /builder \
+            -e APK_PATH="/work/$apk_file" \
+            --entrypoint /bin/bash \
+            ghcr.io/openwrt/sdk:x86_64-25.12.2 -c '
+              set -euo pipefail
+              export PATH=/builder/staging_dir/host/bin:$PATH
+              apk --allow-untrusted adbsign --sign-key /work/signing-key.pem "$APK_PATH"
+              apk verify --keys-dir /work/keys "$APK_PATH"
+              echo "APK signature verified"
+            '
+
+          rm -f signing-key.pem .signing-key.sha256 .public-key.sha256
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.openwrt.version }}-${{ matrix.openwrt.format }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Add supporting files and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp keys/ps5blu-apk.pem release/
+          cp README.md LICENSE NOTICE.md release/
+          cd release
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
+          ls -lh
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true
