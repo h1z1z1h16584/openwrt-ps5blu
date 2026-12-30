@@ -1420,7 +1420,7 @@ return view.extend({
 
 		const payloadSection = E('div', { class: 'cbi-section' }, [
 			E('h3', {}, 'Payload Management'),
-			E('div', { class: 'cbi-value-description' }, 'Checked ELFs are sent to the PS5\'s elfldr (TCP 9021) in top-to-bottom order after a successful exploit. This package includes pldmgr.elf and checks it by default; since 1.4.2 the built-in one is the official v0.6.6 original uncompressed file. Payload Manager runs automatically per its autostart setting after launch. Check other ELFs as needed; newly uploaded files are appended to the end of the list.'),
+			E('div', { class: 'cbi-value-description' }, 'Checked ELFs are sent to the PS5\'s elfldr (TCP 9021) in top-to-bottom order after a successful exploit. This package includes pldmgr.elf and checks it by default; since 1.4.2 the built-in one is the official v0.5.2 original uncompressed file. Payload Manager runs automatically per its autostart setting after launch. Check other ELFs as needed; newly uploaded files are appended to the end of the list.'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:8px;margin:8px 0'
 			}, [
