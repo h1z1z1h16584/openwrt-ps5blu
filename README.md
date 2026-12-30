@@ -4,78 +4,10 @@ A LuCI app for running [`ps5-blu-point`](https://github.com/Gl0ttis/ps5-blu-poin
 
 > For use only on devices you own and trusted LANs. Upstream exploits carry a risk of crashing or rebooting the PS5.
 
-## 1.4.3 Changelog
-
-- Added **Minimum Cumulative Startup Time** (`payload_min_total`, default 15s, range 0–600, `0` disables): waits at least this long from receiving the first DHCPv6 Solicit until sending the first ELF. The daemon parses `Exploit time: X.Xs` from upstream `exploit.py` output, so actual wait = `max(payload_start_delay, payload_min_total - exploit_time)`. The 15s default comes from on-device 13.60 testing: with `payload_start_delay=1`, `kstuff` starts normally with ~3s perceived lag.
-- Rationale: after syncing upstream `ps5-blu-point` in 1.4.0 (`v1.2.0` timing optimizations), `Exploit time` in this setup dropped from ~10s to ~4s. A fixed 5s wait totaled ~9s, so `pldmgr` could launch while the PS5 was still auto-signing in / entering the home screen and then get backgrounded; a fixed 8s wait (~12s total) was stable. This option keeps total wait from shrinking as upstream gets faster, without forcing a permanent 60s wait.
-- Removed the old UI note recommending a fixed 60s for `kstuff-ng`, replacing it with the minimum cumulative time field; `kstuff-ng` failures at `core_main.c:162` on 13.60 remain an upstream issue (see below).
-
-## 1.4.2 Changelog
-
-- Fixed `RSTRIP` mistakenly stripping the bundled `pldmgr.elf` during packaging: OpenWrt strips ELFs in the staging/package tree by default, producing a file 1,244 bytes smaller than upstream (2,843,900 bytes, SHA-256 `167abf…`). 1.4.2 disables `STRIP`/`RSTRIP` in the package `Makefile` so the packaged binary matches the official v0.5.2 release byte-for-byte (2,845,144 bytes, SHA-256 `43817f3d8bc7ab7fde0d38b042b16bd5593999ffca00cbcceef0d9efde087e43`).
-- Restart running services after install/upgrade so new files are no longer shadowed by a daemon still running old code; UCI `enabled=0` still prevents startup.
-- Reversed runtime log order so newest entries appear at the top; preserved scroll/reading position on status refreshes.
-- Throttled "waiting for target PS5" log lines to at most one every 60s and deduplicated repeated IP/MAC entries.
-- Updated the "Pre-payload wait" UI hint to recommend 60s+ (or manual send after reaching the home screen) when `pldmgr` Autoload includes early payloads like `kstuff-ng`. (From 1.4.3 onward, minimum cumulative time is calculated via `payload_min_total`, and the old fixed-60s hint is removed.)
-- Bundled `pldmgr.elf` is the unmodified, uncompressed official v0.5.2 binary (SHA-256 `43817f3d8bc7ab7fde0d38b042b16bd5593999ffca00cbcceef0d9efde087e43`). 1.4.0's gzip was store-level compression decompressed before sending, with no modification or stripping; `external/` payloads remain gzip-compressed.
-- Added notes on known upstream `kstuff-ng` startup errors under *Payload Manager & Autoload* below.
-
-## 1.4.0 Changelog
-
-- Synced upstream `ps5-blu-point` `main` to `563a404` (including `v1.2.0` speed optimizations and follow-up fixes): improved DHCPv6 receive polling/retransmission, TCP pivot connection retries, KASLR/Relapse waits, and smaller Relapse reload chunks; preserved this app's `AF_PACKET` target MAC filtering, RA policy, and RA withdrawal adaptations.
-- Added **Upstream `ps5-blu-point` update check**: queries the latest `main` commit on GitHub via the router's `curl` (cached for 6 hours), showing the synced tag/commit and whether newer commits exist. Advisory only—never overwrites adapted upstream scripts on the router; upstream syncs ship with app releases.
-- Added **App update check**: queries GitHub Releases for the latest app version and displays the current version (cached for 6 hours), linking to the releases page when an update is available.
-- Improved raw socket permission checks/diagnostics: daemon checks root and `CAP_NET_RAW` at startup and surfaces exact reasons in the UI; exploit errors distinguish non-root from missing `NET_RAW` in containers/sandboxes.
-- Flash and tmpfs optimizations: 1.4.0 stored bundled `pldmgr.elf` and `external/` binary payloads gzip-compressed (auto-decompressed on send/load), saving ~2MB installed; starting in 1.4.2, `pldmgr.elf` is uncompressed upstream and packaging strip is disabled. Python runs with `-B` (no `.pyc` writes), and each runtime log file is capped at 512KB with 1 rotated backup.
-- Upstream offsets added 14.00 userland entries; this app still lists only 2.00–13.60 where full jailbreak support exists (14.00 is userland-only).
-
-## 1.3.1 Changelog
-
-- Synced upstream `ps5-blu-point` GOT leak fix (`87255d2`): extended exploit packet length to cover `FreeChunk` backward-coalescing reads at `BUF+0x710`, fixing repeated GOT leak failures during KASLR probing.
-- Fixed `timer_mgr`, `session_head`, and `build_request` offsets for PS5 2.00–2.50.
-
-## 1.3.0 Changelog
-
-- Added Payload Manager update check: queries GitHub's latest Release via `curl` on the router (cached for 6 hours), showing bundled vs. latest version, a manual check button, and a release link.
-- Changed default "Pre-payload wait" from 45s to **20s**; UI notes **5s** is recommended if PS5 auto-sign-in is enabled.
-- Added source links for the project, upstream exploit, `elfldr`, and Payload Manager in the footer and README.
-- Added GitHub Actions build workflows for OpenWrt 24.10 (`ipk`) and 25.12 (`apk`), published to GitHub Releases.
-- Added `curl` dependency (for update checks only). APKs are per-package signed with the project key; OpenWrt 25.12's built-in installer requires importing the public key first (see *Installing Release Packages*).
-- Adaptive packaging: no native binaries are compiled for the router (`ipk` is `all`, `apk` is `noarch`), so one package fits ARM / MIPS / x86 / x86_64 routers (dependencies resolve per architecture). `ipk` targets OpenWrt 24.10.8; `apk` targets OpenWrt 25.12.2.
-
-## 1.2.0 Changelog
-
-- Added **Pre-payload wait** (`payload_start_delay`, default 45s in 1.2.0, 20s since 1.3.0, range 0–600): after exploit success, the daemon waits before sending the first ELF—useful when you still need to press the PS button, pick a profile, and enter the home screen so `pldmgr` doesn't start too early and fail Autoload payloads.
-- Added **Send Payloads Now** button in the status card (shown only during payload wait) to skip remaining wait time once on the home screen.
-- UI shows the payload-wait stage and countdown logs; supported in both one-shot and standby modes.
-- Note: the app cannot reliably detect over the network whether the PS5 is signed in / on the home screen, so it relies on configurable wait + manual trigger. For full automation, enable PS5 auto-sign-in or increase the delay.
-- 1.1.0 standby monitoring and bundled `pldmgr.elf` are unchanged; upgrading from 1.1.0 without `payload_start_delay` uses the current default (20s since 1.3.0) and writes it on save.
-
-## 1.1.0 Changelog
-
-- Added **Standby Monitor** mode (enabled by default): continuously probes PS5 `pldmgr` (TCP 8084) and `elfldr` (TCP 9021).
-  - Either port open: stay in standby; no RA, no injection.
-  - Both ports closed and target reachable: inject; after success, send checked ELFs, then return to standby.
-  - After returning to standby, open ports prevent re-injection; if they close later (e.g., PS5 reboot) and cooldown elapses, injection waits again.
-  - Keeps UCI `enabled=1` across PS5 reboots; disabling it reverts to one-shot injection (auto-disables on completion).
-- Bundled `pldmgr.elf` v0.5.2 (checkbox only, no upload needed), checked by default.
-- Retained low-impact RA, target MAC filtering, and network-impact controls; turning off standby reverts to one-shot mode (auto-disables on completion/failure).
-
-> When manually upgrading from 1.0.0 or earlier, existing `/etc/config/ps5blu` files may lack `standby`, `payloads`, `payload_start_delay`, and `payload_min_total`. Enable `pldmgr.elf` and **Standby Monitor**, set the wait fields, and save in LuCI—or run over SSH:
->
-> ```sh
-> uci set ps5blu.main.standby='1'
-> uci add_list ps5blu.main.payloads='pldmgr.elf'
-> uci set ps5blu.main.payload_start_delay='20'
-> uci set ps5blu.main.payload_min_total='15'
-> uci commit ps5blu
-> ```
->
-> Do not add `pldmgr.elf` twice if it is already in `payloads`.
 
 ## Features
 
-- LuCI page: **Services → PS5 Exploit** (Chinese UI).
+- LuCI page: **Services → PS5 Exploit**.
 - Master toggle and two modes:
   - **Standby Monitor** (`standby=1`, default): keeps the service running and only probes; port state controls standby vs. injection. See *Behavior*.
   - **One-shot Injection** (`standby=0`): waits for target and injects; sets UCI `enabled=0` immediately when the exploit finishes (success, timeout, or failure).
@@ -86,7 +18,7 @@ A LuCI app for running [`ps5-blu-point`](https://github.com/Gl0ttis/ps5-blu-poin
   - Waits if the target is not yet in ARP; periodically pings IP-only targets to populate ARP.
 - Automatic ELF delivery:
   - After exploit success, waits `max(payload_start_delay, payload_min_total - exploit_time)`, connects to PS5 `elfldr` (TCP 9021), and sends checked ELFs top-to-bottom.
-  - Bundles unmodified `pldmgr.elf` (v0.5.2), checked by default; usually no upload is needed. Uncompressed and unstripped since 1.4.2 (matches official release SHA-256).
+  - Bundles unmodified `pldmgr.elf` (v0.5.2), checked by default; usually no upload is needed. Uncompressed and unstripped.
   - Once started, Payload Manager runs its own Autoload entries; see *Payload Manager & Autoload*.
   - If `elfldr` is not ready, the payload stage fails and is logged/shown in status. One-shot does not retry the exploit after exploit success; standby retries after ports close and cooldown expires.
 - Timing: `payload_start_delay` (extra post-exploit wait, default 20s) and `payload_min_total` (minimum cumulative time from first Solicit to first ELF, default 15s) govern the wait, alongside upstream `Exploit time`. Status shows a countdown and **Send Payloads Now** to skip remaining wait once signed in.
