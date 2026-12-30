@@ -61,11 +61,23 @@ jobs:
               set -euo pipefail
               cd /builder
               [ ! -d ./scripts ] && ./setup.sh
-              cd /feed
+
+              # Copy the package into the SDK package tree
+              cp -r /feed/luci-app-ps5blu /builder/package/
+
+              # Refresh feeds and install dependencies
               ./scripts/feeds update packages luci
               make defconfig
               ./scripts/feeds install luci-app-ps5blu
+
+              # Compile the package
               make package/luci-app-ps5blu/compile -j$(nproc)
+
+              # Copy built artifacts back to the mounted /artifacts directory
+              mkdir -p /artifacts/bin
+              find /builder/bin -type f \
+                \( -name "luci-app-ps5blu-*.apk" -o -name "luci-app-ps5blu_*.ipk" \) \
+                -exec cp -v {} /artifacts/bin/ \;
             '
 
       - name: Collect universal package
