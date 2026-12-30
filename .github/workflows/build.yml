@@ -9,7 +9,6 @@ on:
 permissions:
   actions: read
   contents: read
-  packages: read
 
 jobs:
   build:
@@ -24,80 +23,24 @@ jobs:
           - version: "25.12.2"
             format: "apk"
     env:
+      # The package is architecture-independent (PKGARCH:=all). The x86_64 SDK
+      # is only the build target; its output is ipk arch=all / apk arch=noarch.
       ARCH: x86_64-${{ matrix.openwrt.version }}
       FEEDNAME: ps5blu
       PACKAGES: luci-app-ps5blu
       V: s
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Log in to ghcr.io
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pre-pull OpenWrt SDK image
-        run: docker pull ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}
-
-      - name: Build package (manual)
+      - name: Clean previous build outputs
         shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf bin dist
-          IMAGE="ghcr.io/openwrt/sdk:x86_64-${{ matrix.openwrt.version }}"
-          docker run --rm \
-            -v "$PWD:/feed" \
-            -v "$PWD:/artifacts" \
-            -e FEEDNAME=ps5blu \
-            -e PACKAGES=luci-app-ps5blu \
-            -e V=s \
-            "$IMAGE" \
-            bash -c '
-              set -euo pipefail
-              cd /builder
-              [ ! -d ./scripts ] && ./setup.sh
+        run: rm -rf bin dist
 
-              # Ensure feeds.conf exists so base/packages/luci indexes are built
-              if [ ! -f feeds.conf ] && [ -f feeds.conf.default ]; then
-                cp feeds.conf.default feeds.conf
-              fi
-
-              # Copy the package into the SDK package tree
-              rm -rf /builder/package/luci-app-ps5blu
-              cp -r /feed/luci-app-ps5blu /builder/package/
-
-              # Refresh all feeds and install dependencies before defconfig
-              ./scripts/feeds update -a
-              ./scripts/feeds install -p luci luci-base || true
-              ./scripts/feeds install luci-app-ps5blu
-
-              # Explicitly enable the package before resolving defconfig
-              grep -v "^CONFIG_PACKAGE_luci-app-ps5blu=" .config > .config.tmp 2>/dev/null || true
-              mv .config.tmp .config
-              echo "CONFIG_PACKAGE_luci-app-ps5blu=m" >> .config
-              make defconfig
-
-              # Compile the package; retry verbose/single-threaded on failure
-              if ! make package/luci-app-ps5blu/compile -j"$(nproc)" V=s; then
-                echo "=== Retrying single-threaded with V=sc ==="
-                make package/luci-app-ps5blu/compile -j1 V=sc || true
-                echo "=== Build logs ==="
-                find /builder/logs -type f -exec head -n 200 {} + 2>/dev/null || true
-                exit 1
-              fi
-
-              # Copy built artifacts back to the mounted /artifacts directory
-              mkdir -p /artifacts/bin
-              find /builder/bin -type f \
-                \( -name "luci-app-ps5blu-*.apk" -o -name "luci-app-ps5blu_*.ipk" \) \
-                -exec cp -v {} /artifacts/bin/ \;
-            '
+      - name: Build package
+        uses: openwrt/gh-action-sdk@main
 
       - name: Collect universal package
         shell: bash
@@ -125,10 +68,14 @@ jobs:
           PRIVATE_KEY: ${{ secrets.PS5BLU_APK_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          trap 'rm -f signing-key.pem .signing-key.sha256 .public-key.sha256' EXIT
+
           test -n "$PRIVATE_KEY"
           printf '%s\n' "$PRIVATE_KEY" > signing-key.pem
           chmod 600 signing-key.pem
 
+          # Fail before publishing if the GitHub secret is not the key whose
+          # public half is shipped in keys/ps5blu-apk.pem.
           openssl pkey -in signing-key.pem -pubout -outform DER \
             | sha256sum | awk '{print $1}' > .signing-key.sha256
           openssl pkey -pubin -in keys/ps5blu-apk.pem -outform DER \
@@ -150,8 +97,6 @@ jobs:
               apk verify --keys-dir /work/keys "$APK_PATH"
               echo "APK signature verified"
             '
-
-          rm -f signing-key.pem .signing-key.sha256 .public-key.sha256
 
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
