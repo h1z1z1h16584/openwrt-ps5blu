@@ -100,7 +100,7 @@ const callSave = rpc.declare({
 
 function errorMessage(err) {
 	if (!err)
-		return '未知错误';
+		return 'Unknown error';
 	if (typeof err === 'string')
 		return err;
 	if (err.message)
@@ -204,7 +204,7 @@ function readConfigFromUci() {
 		payload_wait: parseUciInt(values.payload_wait, 45),
 		payload_delay: parseUciInt(values.payload_delay, 2),
 		payload_start_delay: parseUciInt(values.payload_start_delay, 20),
-			payload_min_total: parseUciInt(values.payload_min_total, 15),
+		payload_min_total: parseUciInt(values.payload_min_total, 15),
 		pause_odhcpd: toBool(values.pause_odhcpd, true),
 		standby: toBool(values.standby, true),
 		verbose: toBool(values.verbose, false)
@@ -282,7 +282,7 @@ return view.extend({
 		if (data.error) {
 			return E('div', { class: 'cbi-map' }, [
 				E('h2', {}, 'PS5 Blu-Point'),
-				E('div', { class: 'alert-message error' }, '加载失败：' + data.error)
+				E('div', { class: 'alert-message error' }, 'Load failed: ' + data.error)
 			]);
 		}
 
@@ -362,37 +362,37 @@ return view.extend({
 			config.target_mac = String(config.target_mac || '').trim();
 
 			if (config.target_ip !== '' && !validIPv4(config.target_ip)) {
-				notify('目标 IP 格式无效，请输入 IPv4 地址。', 'error');
+				notify('Invalid target IP format. Please enter an IPv4 address.', 'error');
 				return false;
 			}
 
 			if (config.target_mac !== '' && !validMAC(config.target_mac)) {
-				notify('目标 MAC 格式无效，例如 AA:BB:CC:DD:EE:FF。', 'error');
+				notify('Invalid target MAC format, e.g. AA:BB:CC:DD:EE:FF.', 'error');
 				return false;
 			}
 
 			if (!inRange(config.timeout, 30, 86400)) {
-				notify('超时时间必须是 30–86400 之间的整数。', 'error');
+				notify('Timeout must be an integer between 30 and 86400.', 'error');
 				return false;
 			}
 
 			if (!inRange(config.payload_wait, 1, 600)) {
-				notify('elfldr 等待时间必须是 1–600 之间的整数。', 'error');
+				notify('elfldr wait time must be an integer between 1 and 600.', 'error');
 				return false;
 			}
 
 			if (!inRange(config.payload_delay, 0, 100)) {
-				notify('负载间隔必须是 0–100 之间的整数。', 'error');
+				notify('Payload interval must be an integer between 0 and 100.', 'error');
 				return false;
 			}
 
 			if (!inRange(config.payload_start_delay, 0, 600)) {
-				notify('负载启动前等待必须是 0–600 之间的整数。', 'error');
+				notify('Pre-payload start wait must be an integer between 0 and 600.', 'error');
 				return false;
 			}
 
 			if (!inRange(config.payload_min_total, 0, 600)) {
-				notify('最短累计启动时间必须是 0–600 之间的整数。', 'error');
+				notify('Minimum cumulative boot time must be an integer between 0 and 600.', 'error');
 				return false;
 			}
 
@@ -401,7 +401,7 @@ return view.extend({
 			});
 
 			if (missing.length > 0) {
-				notify('负载文件不存在：' + missing[0].name + '。请取消勾选或删除该项。', 'error');
+				notify('Payload file does not exist: ' + missing[0].name + '. Please uncheck it or delete the entry.', 'error');
 				return false;
 			}
 
@@ -413,7 +413,7 @@ return view.extend({
 				return false;
 
 			if (config.target_ip === '' && config.target_mac === '') {
-				notify('请至少填写目标 PS5 的 IP 或 MAC。', 'error');
+				notify('Please fill in at least the target PS5\'s IP or MAC.', 'error');
 				return false;
 			}
 
@@ -437,7 +437,7 @@ return view.extend({
 				selectedPayloadNames()
 			).then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '保存失败');
+					throw new Error(result && result.error ? result.error : 'Save failed');
 				return true;
 			});
 		}
@@ -457,8 +457,8 @@ return view.extend({
 
 			lockNote.style.display = locked ? '' : 'none';
 			lockNote.textContent = running
-				? '注入运行中，配置已锁定。请先关闭开关再修改。'
-				: '操作进行中，请稍候…';
+				? 'Injection is running; configuration is locked. Turn off the switch before making changes.'
+				: 'Operation in progress, please wait…';
 
 			if (payloadNowButton)
 				payloadNowButton.disabled = operationBusy;
@@ -475,7 +475,7 @@ return view.extend({
 			if (payloadState.length === 0) {
 				payloadListEl.appendChild(E('div', {
 					class: 'cbi-value-description'
-				}, '暂无负载文件。请上传 ELF。'));
+				}, 'No payload files. Please upload an ELF.'));
 			} else {
 				payloadState.forEach(function(entry) {
 					const checkbox = E('input', {
@@ -496,13 +496,13 @@ return view.extend({
 							ev.preventDefault();
 							onDeletePayload(entry.name);
 						}
-					}, '删除');
+					}, 'Delete');
 					removeButton.disabled = locked;
 
 					const sizeEl = E('span', {
 						style: 'color:' + (entry.exists ? '#6b7280' : '#c62828') +
 							';font-size:90%;white-space:nowrap'
-					}, entry.exists ? formatSize(entry.size) : '文件缺失');
+					}, entry.exists ? formatSize(entry.size) : 'File missing');
 
 					const row = E('div', {
 						style: 'display:flex;align-items:center;gap:10px;padding:5px 0;' +
@@ -529,7 +529,7 @@ return view.extend({
 			if (isLocked())
 				return;
 
-			if (!window.confirm('确定删除负载 "' + name + '"？'))
+			if (!window.confirm('Delete payload "' + name + '"?')
 				return;
 
 			operationBusy = true;
@@ -538,15 +538,15 @@ return view.extend({
 
 			callDeletePayload(name).then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '删除失败');
+					throw new Error(result && result.error ? result.error : 'Delete failed');
 
 				payloadState = payloadState.filter(function(entry) {
 					return entry.name !== name;
 				});
 
-				notify('已删除负载：' + name, 'info');
+				notify('Deleted payload: ' + name, 'info');
 			}).catch(function(err) {
-				notify('删除失败：' + errorMessage(err), 'error');
+				notify('Delete failed: ' + errorMessage(err), 'error');
 			}).then(function() {
 				operationBusy = false;
 				updateControls();
@@ -579,54 +579,54 @@ return view.extend({
 			}
 
 			const state = status.state || null;
-			let label = '空闲';
+			let label = 'Idle';
 			let color = '#6b7280';
 
 			if (running) {
 				const phase = state && state.phase;
 				if (phase === 'waiting_target') {
-					label = '运行中 · 等待目标上线';
+					label = 'Running · waiting for target online';
 					color = '#2563eb';
 				} else if (phase === 'standby') {
-					label = '运行中 · 待机监控';
+					label = 'Running · standby monitoring';
 					color = '#2e7d32';
 				} else if (phase === 'cooldown') {
-					label = '运行中 · 等待重试';
+					label = 'Running · waiting to retry';
 					color = '#d97706';
 				} else if (phase === 'injecting') {
-					label = '运行中 · 注入中';
+					label = 'Running · injecting';
 					color = '#d97706';
 				} else if (phase === 'payload_wait') {
-					label = '运行中 · 等待发送负载';
+					label = 'Running · waiting to send payload';
 					color = '#d97706';
 				} else if (phase === 'sending_payloads') {
-					label = '运行中 · 发送负载';
+					label = 'Running · sending payload';
 					color = '#d97706';
 				} else if (phase === 'cleanup') {
-					label = '运行中 · 清理';
+					label = 'Running · cleanup';
 					color = '#2563eb';
 				} else if (phase === 'preparing') {
-					label = '运行中 · 准备';
+					label = 'Running · preparing';
 					color = '#2563eb';
 				} else if (phase === 'starting') {
-					label = '启动中';
+					label = 'Starting';
 					color = '#2563eb';
 				} else {
-					label = '运行中';
+					label = 'Running';
 					color = '#2563eb';
 				}
 			} else if (state) {
 				if (state.status === 'success') {
-					label = '上次运行成功';
+					label = 'Last run succeeded';
 					color = '#2e7d32';
 				} else if (state.status === 'partial') {
-					label = '上次运行部分成功';
+					label = 'Last run partially succeeded';
 					color = '#d97706';
 				} else if (state.status === 'failed') {
-					label = '上次运行失败';
+					label = 'Last run failed';
 					color = '#c62828';
 				} else if (state.status === 'stopped') {
-					label = '已停止';
+					label = 'Stopped';
 					color = '#6b7280';
 				}
 			}
@@ -635,7 +635,7 @@ return view.extend({
 			statusBadge.style.color = color;
 
 			if (state) {
-				statusMessage.textContent = state.message || (running ? '正在运行…' : '');
+				statusMessage.textContent = state.message || (running ? 'Running…' : '');
 				statusMessage.style.display = statusMessage.textContent ? '' : 'none';
 
 				statusDetail.textContent = state.detail || '';
@@ -646,18 +646,18 @@ return view.extend({
 					parts.push('IP ' + state.target_ip);
 				if (state.target_mac)
 					parts.push('MAC ' + state.target_mac);
-				statusTarget.textContent = parts.length ? '目标：' + parts.join(' / ') : '';
+				statusTarget.textContent = parts.length ? 'Target: ' + parts.join(' / ') : '';
 				statusTarget.style.display = parts.length ? '' : 'none';
 
 				statusUpdated.textContent = state.updated
-					? '状态更新时间：' + new Date(state.updated * 1000).toLocaleString()
+					? 'Status updated: ' + new Date(state.updated * 1000).toLocaleString()
 					: '';
 
 				if (Array.isArray(state.payloads) && state.payloads.length > 0) {
 					statusPayloadResults.style.display = '';
 					statusPayloadResults.textContent = state.payloads.map(function(item) {
 						return (item.ok ? '✓ ' : '✗ ') + item.name +
-							(item.error ? '：' + item.error : '');
+							(item.error ? ': ' + item.error : '');
 					}).join('\n');
 				} else {
 					statusPayloadResults.style.display = 'none';
@@ -666,7 +666,7 @@ return view.extend({
 
 				statusAutoDisable.style.display = state.auto_disable_failed ? '' : 'none';
 			} else {
-				statusMessage.textContent = running ? '正在启动…' : '注入未运行。';
+				statusMessage.textContent = running ? 'Starting…' : 'Injection not running.';
 				statusMessage.style.display = '';
 				statusDetail.style.display = 'none';
 				statusTarget.style.display = 'none';
@@ -723,23 +723,23 @@ return view.extend({
 				return callStart();
 			}).then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '启动失败');
+					throw new Error(result && result.error ? result.error : 'Start failed');
 				return delay(800);
 			}).then(function() {
 				return callStatus().then(function(status) {
 					applyStatus(status);
 					const state = status && status.state;
 					if (status && !status.running && state && state.status === 'failed')
-						notify('启动失败：' + (state.message || '未知错误'), 'error');
+						notify('Start failed: ' + (state.message || 'Unknown error'), 'error');
 					else if (status && status.running)
-						notify('已启用。', 'info');
+						notify('Enabled.', 'info');
 					else
-						notify('已发出启动请求，请稍候查看状态。', 'info');
+						notify('Start request sent; please check status shortly.', 'info');
 				}, function() {
-					notify('已发出启动请求，但暂时无法读取状态。', 'info');
+					notify('Start request sent, but status cannot be read right now.', 'info');
 				});
 			}).catch(function(err) {
-				notify('启动失败：' + errorMessage(err), 'error');
+				notify('Start failed: ' + errorMessage(err), 'error');
 				return callStatus().then(function(status) {
 					applyStatus(status);
 				}).catch(function() {});
@@ -757,17 +757,17 @@ return view.extend({
 
 			callStop().then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '停止失败');
+					throw new Error(result && result.error ? result.error : 'Stop failed');
 				return delay(300);
 			}).then(function() {
 				return callStatus().then(function(status) {
 					applyStatus(status);
-					notify(status.running ? '正在停止…' : '已停止。', 'info');
+					notify(status.running ? 'Stopping…' : 'Stopped.', 'info');
 				}, function() {
-					notify('已发出停止请求，但暂时无法读取状态。', 'info');
+					notify('Stop request sent, but status cannot be read right now.', 'info');
 				});
 			}).catch(function(err) {
-				notify('停止失败：' + errorMessage(err), 'error');
+				notify('Stop failed: ' + errorMessage(err), 'error');
 				return callStatus().then(function(status) {
 					applyStatus(status);
 				}).catch(function() {});
@@ -787,15 +787,15 @@ return view.extend({
 
 			callPayloadNow().then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '立即发送失败');
-				notify('已通知立即发送负载。', 'info');
+					throw new Error(result && result.error ? result.error : 'Send-now failed');
+				notify('Notified to send payload immediately.', 'info');
 				return delay(700).then(function() {
 					return callStatus().then(function(status) {
 						applyStatus(status);
 					});
 				});
 			}).catch(function(err) {
-				notify('立即发送失败：' + errorMessage(err), 'error');
+				notify('Send-now failed: ' + errorMessage(err), 'error');
 				return callStatus().then(function(status) {
 					applyStatus(status);
 				}).catch(function() {});
@@ -813,22 +813,22 @@ return view.extend({
 			if (pldmgrUpdateButton)
 				pldmgrUpdateButton.disabled = true;
 			if (pldmgrUpdateText) {
-				pldmgrUpdateText.textContent = '正在检查 pldmgr 更新…';
+				pldmgrUpdateText.textContent = 'Checking pldmgr updates…';
 				pldmgrUpdateText.style.color = '#6b7280';
 			}
 
 			return callPldmgrUpdate(force ? '1' : '0').then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '检查更新失败');
+					throw new Error(result && result.error ? result.error : 'Update check failed');
 
 				if (pldmgrUpdateText) {
 					if (result.update_available) {
-						pldmgrUpdateText.textContent = '发现新版本 v' + result.latest +
-							'（内置 v' + result.current + '）';
+						pldmgrUpdateText.textContent = 'New version v' + result.latest +
+							' (built-in v' + result.current + ')';
 						pldmgrUpdateText.style.color = '#b45309';
 					} else {
-						pldmgrUpdateText.textContent = '已是最新版本（内置 v' + result.current +
-							'，远端 v' + result.latest + '）';
+						pldmgrUpdateText.textContent = 'Already latest (built-in v' + result.current +
+							', remote v' + result.latest + ')';
 						pldmgrUpdateText.style.color = '#2e7d32';
 					}
 				}
@@ -837,7 +837,7 @@ return view.extend({
 					pldmgrUpdateLink.href = result.url;
 			}).catch(function(err) {
 				if (pldmgrUpdateText) {
-					pldmgrUpdateText.textContent = '检查失败：' + errorMessage(err);
+					pldmgrUpdateText.textContent = 'Check failed: ' + errorMessage(err);
 					pldmgrUpdateText.style.color = '#c62828';
 				}
 			}).then(function() {
@@ -859,27 +859,27 @@ return view.extend({
 			if (upstreamUpdateButton)
 				upstreamUpdateButton.disabled = true;
 			if (upstreamUpdateText) {
-				upstreamUpdateText.textContent = '正在检查上游更新…';
+				upstreamUpdateText.textContent = 'Checking upstream updates…';
 				upstreamUpdateText.style.color = '#6b7280';
 				upstreamUpdateText.title = '';
 			}
 
 			return callUpstreamUpdate(force ? '1' : '0').then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '检查更新失败');
+					throw new Error(result && result.error ? result.error : 'Update check failed');
 
 				const current = result.current || {};
 				const latest = result.latest || {};
 				const currentLabel = (current.tag ? current.tag + ' · ' : '') +
-					shortCommit(current.commit || '未知');
+					shortCommit(current.commit || 'unknown');
 
 				if (upstreamUpdateText) {
 					if (result.update_available) {
-						upstreamUpdateText.textContent = '发现上游新提交 ' + shortCommit(latest.commit) +
-							'（内置 ' + currentLabel + '）';
+						upstreamUpdateText.textContent = 'New upstream commit found ' + shortCommit(latest.commit) +
+							' (built-in ' + currentLabel + ')';
 						upstreamUpdateText.style.color = '#b45309';
 					} else {
-						upstreamUpdateText.textContent = '已是最新（内置 ' + currentLabel + '）';
+						upstreamUpdateText.textContent = 'Already latest (built-in ' + currentLabel + ')';
 						upstreamUpdateText.style.color = '#2e7d32';
 					}
 
@@ -895,11 +895,11 @@ return view.extend({
 					upstreamUpdateLink.href = result.update_available && result.compare_url
 						? result.compare_url
 						: (result.url || PS5BLU_URL);
-					upstreamUpdateLink.textContent = result.update_available ? '查看差异' : '上游仓库';
+					upstreamUpdateLink.textContent = result.update_available ? 'View diff' : 'Upstream repo';
 				}
 			}).catch(function(err) {
 				if (upstreamUpdateText) {
-					upstreamUpdateText.textContent = '检查失败：' + errorMessage(err);
+					upstreamUpdateText.textContent = 'Check failed: ' + errorMessage(err);
 					upstreamUpdateText.style.color = '#c62828';
 				}
 			}).then(function() {
@@ -921,22 +921,22 @@ return view.extend({
 			if (pluginUpdateButton)
 				pluginUpdateButton.disabled = true;
 			if (pluginUpdateText) {
-				pluginUpdateText.textContent = '正在检查插件更新…';
+				pluginUpdateText.textContent = 'Checking plugin updates…';
 				pluginUpdateText.style.color = '#6b7280';
 			}
 
 			return callPluginUpdate(force ? '1' : '0').then(function(result) {
 				if (!result || !result.ok)
-					throw new Error(result && result.error ? result.error : '检查更新失败');
+					throw new Error(result && result.error ? result.error : 'Update check failed');
 
 				if (pluginUpdateText) {
 					if (result.update_available) {
-						pluginUpdateText.textContent = '发现新版本 v' + result.latest +
-							'（当前 v' + result.current + '）';
+						pluginUpdateText.textContent = 'New version v' + result.latest +
+							' (current v' + result.current + ')';
 						pluginUpdateText.style.color = '#b45309';
 					} else {
-						pluginUpdateText.textContent = '已是最新版本（当前 v' + result.current +
-							'，远端 v' + result.latest + '）';
+						pluginUpdateText.textContent = 'Already latest (current v' + result.current +
+							', remote v' + result.latest + ')';
 						pluginUpdateText.style.color = '#2e7d32';
 					}
 				}
@@ -945,7 +945,7 @@ return view.extend({
 					pluginUpdateLink.href = result.url;
 			}).catch(function(err) {
 				if (pluginUpdateText) {
-					pluginUpdateText.textContent = '检查失败：' + errorMessage(err);
+					pluginUpdateText.textContent = 'Check failed: ' + errorMessage(err);
 					pluginUpdateText.style.color = '#c62828';
 				}
 			}).then(function() {
@@ -973,12 +973,12 @@ return view.extend({
 			saveConfig().then(function() {
 				return callStatus().then(function(status) {
 					applyStatus(status);
-					notify('设置已保存。', 'info');
+					notify('Settings saved.', 'info');
 				}, function() {
-					notify('设置已保存，但暂时无法刷新状态。', 'info');
+					notify('Settings saved, but status cannot be refreshed right now.', 'info');
 				});
 			}).catch(function(err) {
-				notify('保存失败：' + errorMessage(err), 'error');
+				notify('Save failed: ' + errorMessage(err), 'error');
 			}).then(function() {
 				operationBusy = false;
 				updateControls();
@@ -999,12 +999,12 @@ return view.extend({
 				return;
 
 			if (!/\.elf$/i.test(file.name)) {
-				notify('只能上传 .elf 文件。', 'error');
+				notify('Only .elf files can be uploaded.', 'error');
 				return;
 			}
 
 			if (!file.size) {
-				notify('文件为空。', 'error');
+				notify('File is empty.', 'error');
 				return;
 			}
 
@@ -1014,7 +1014,7 @@ return view.extend({
 			});
 
 			if (duplicate) {
-				notify('同名负载已存在：' + name + '。请先删除或重命名原文件。', 'error');
+				notify('A payload with the same name already exists: ' + name + '. Please delete or rename the original first.', 'error');
 				return;
 			}
 
@@ -1026,18 +1026,18 @@ return view.extend({
 			operationBusy = true;
 			optimisticRunning = null;
 			updateControls();
-			uploadStatus.textContent = '上传中…';
+			uploadStatus.textContent = 'Uploading…';
 
 			request.post(L.env.cgi_base + '/cgi-upload', form, {
 				progress: function(ev) {
 					if (ev && ev.total)
-						uploadStatus.textContent = '上传中 ' +
+						uploadStatus.textContent = 'Uploading ' +
 							Math.round((ev.loaded / ev.total) * 100) + '%';
 				}
 			}).then(function(res) {
 				const reply = res.json();
 				if (reply && reply.failure)
-					throw new Error(typeof reply.failure === 'string' ? reply.failure : '上传失败');
+					throw new Error(typeof reply.failure === 'string' ? reply.failure : 'Upload failed');
 				return true;
 			}).then(function() {
 				payloadState.push({
@@ -1048,15 +1048,15 @@ return view.extend({
 				});
 
 				const renamed = name !== file.name
-					? '（原文件名 ' + file.name + '）'
+					? ' (original filename ' + file.name + ')'
 					: '';
 
-				uploadStatus.textContent = '已上传：' + name;
-				notify('已上传 ' + name + renamed + '。请保存设置后生效。', 'info');
+				uploadStatus.textContent = 'Uploaded: ' + name;
+				notify('Uploaded ' + name + renamed + '. Please save settings to apply.', 'info');
 				renderPayloads();
 			}).catch(function(err) {
-				uploadStatus.textContent = '上传失败';
-				notify('上传失败：' + errorMessage(err), 'error');
+				uploadStatus.textContent = 'Upload failed';
+				notify('Upload failed: ' + errorMessage(err), 'error');
 			}).then(function() {
 				operationBusy = false;
 				updateControls();
@@ -1084,7 +1084,7 @@ return view.extend({
 
 		statusBadge = E('strong', {
 			style: 'display:inline-block;font-size:110%;margin-bottom:4px'
-		}, '空闲');
+		}, 'Idle');
 		statusMessage = E('div', {
 			style: 'white-space:pre-wrap;word-break:break-word'
 		}, '');
@@ -1097,10 +1097,10 @@ return view.extend({
 		}, '');
 		statusAutoDisable = E('div', {
 			style: 'display:none;margin-top:4px;color:#b45309'
-		}, '警告：本次运行结束后未能自动关闭 UCI enabled，请手动检查配置。');
+		}, 'Warning: UCI enabled was not automatically turned off after this run. Please check the configuration manually.');
 		enabledWarning = E('div', {
 			style: 'display:none;margin-top:4px;color:#b45309'
-		}, '配置中已启用，但服务当前未运行；点击开关可重新启动。');
+		}, 'Enabled in config, but the service is not currently running; click the switch to restart.');
 		statusUpdated = E('div', {
 			style: 'margin-top:4px;color:#6b7280;font-size:90%'
 		}, '');
@@ -1109,7 +1109,7 @@ return view.extend({
 			class: 'btn cbi-button cbi-button-action',
 			style: 'display:none;margin-top:8px',
 			click: onPayloadNow
-		}, '立即发送负载');
+		}, 'Send payload now');
 
 		const ifaceNames = interfaces.slice();
 		if (ifaceNames.indexOf(config.iface) < 0)
@@ -1223,7 +1223,7 @@ return view.extend({
 			max: '600',
 			step: '1',
 			value: config.payload_min_total,
-					change: numberChangeHandler('payload_min_total', 15)
+			change: numberChangeHandler('payload_min_total', 15)
 		});
 		configControls.push(payloadMinTotalInput);
 
@@ -1261,7 +1261,7 @@ return view.extend({
 			type: 'button',
 			class: 'btn cbi-button cbi-button-apply',
 			click: onSave
-		}, '保存设置');
+		}, 'Save Settings');
 
 		lockNote = E('div', {
 			class: 'cbi-value-description',
@@ -1283,7 +1283,7 @@ return view.extend({
 				if (!isLocked())
 					fileInput.click();
 			}
-		}, '选择 ELF 并上传');
+		}, 'Choose ELF and upload');
 
 		uploadStatus = E('span', {
 			style: 'color:#6b7280;font-size:90%'
@@ -1294,53 +1294,53 @@ return view.extend({
 		pluginUpdateText = E('span', {
 			id: 'ps5blu-plugin-update-text',
 			style: 'color:#6b7280'
-		}, '正在检查插件更新…');
+		}, 'Checking plugin updates…');
 		pluginUpdateButton = E('button', {
 			type: 'button',
 			id: 'ps5blu-plugin-update-button',
 			class: 'btn cbi-button cbi-button-action',
 			click: onPluginUpdateClick
-		}, '检查更新');
+		}, 'Check for updates');
 		pluginUpdateLink = E('a', {
 			id: 'ps5blu-plugin-update-link',
 			href: PLUGIN_RELEASES_URL,
 			target: '_blank',
 			rel: 'noopener'
-		}, '发布页');
+		}, 'Releases page');
 
 		upstreamUpdateText = E('span', {
 			id: 'ps5blu-upstream-update-text',
 			style: 'color:#6b7280'
-		}, '正在检查上游更新…');
+		}, 'Checking upstream updates…');
 		upstreamUpdateButton = E('button', {
 			type: 'button',
 			id: 'ps5blu-upstream-update-button',
 			class: 'btn cbi-button cbi-button-action',
 			click: onUpstreamUpdateClick
-		}, '检查更新');
+		}, 'Check for updates');
 		upstreamUpdateLink = E('a', {
 			id: 'ps5blu-upstream-update-link',
 			href: PS5BLU_URL,
 			target: '_blank',
 			rel: 'noopener'
-		}, '上游仓库');
+		}, 'Upstream repo');
 
 		pldmgrUpdateText = E('span', {
 			id: 'ps5blu-pldmgr-update-text',
 			style: 'color:#6b7280'
-		}, '正在检查 pldmgr 更新…');
+		}, 'Checking pldmgr updates…');
 		pldmgrUpdateButton = E('button', {
 			type: 'button',
 			id: 'ps5blu-pldmgr-update-button',
 			class: 'btn cbi-button cbi-button-action',
 			click: onPldmgrUpdateClick
-		}, '检查更新');
+		}, 'Check for updates');
 		pldmgrUpdateLink = E('a', {
 			id: 'ps5blu-pldmgr-release-link',
 			href: PLDMGR_URL + '/releases',
 			target: '_blank',
 			rel: 'noopener'
-		}, '发布页');
+		}, 'Releases page');
 
 		logEl = E('pre', {
 			style: 'max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-all;' +
@@ -1352,9 +1352,9 @@ return view.extend({
 				style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
 			}, [
 				switchInput,
-				E('span', {}, '开启 / 关闭')
+				E('span', {}, 'On / Off')
 			]),
-			E('div', { class: 'cbi-value-description' }, '开启后按“待机监控”设置等待目标或进入待机；关闭“待机监控”时，一次注入完成后会自动关闭，避免继续影响 PS5 网络。')
+			E('div', { class: 'cbi-value-description' }, 'When enabled, it waits for the target or enters standby per the "Standby Monitoring" setting; when "Standby Monitoring" is off, it automatically turns off after one injection completes to avoid further affecting the PS5 network.')
 		]);
 
 		const statusField = E('div', {}, [
@@ -1373,54 +1373,54 @@ return view.extend({
 			style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
 		}, [
 			pauseOdhcpdInput,
-			E('span', {}, '注入期间暂停（结束后恢复）')
+			E('span', {}, 'Pause during injection (restore after)')
 		]);
 
 		const standbyField = E('label', {
 			style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
 		}, [
 			standbyInput,
-			E('span', {}, '检测到 pldmgr / elfldr 端口时暂停注入并待机')
+			E('span', {}, 'Pause injection and enter standby when pldmgr / elfldr ports are detected')
 		]);
 
 		const verboseField = E('label', {
 			style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
 		}, [
 			verboseInput,
-			E('span', {}, '输出更多诊断信息')
+			E('span', {}, 'Output more diagnostic information')
 		]);
 
 		const statusSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, '运行状态'),
-			row('启用注入', switchField, null),
-			row('当前状态', statusField, null)
+			E('h3', {}, 'Run Status'),
+			row('Enable Injection', switchField, null),
+			row('Current Status', statusField, null)
 		]);
 
 		const configSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, '配置'),
-			E('div', { class: 'cbi-value-description' }, '本插件使用 IPv6 链路本地地址和 DHCPv6 注入，不修改上游网络；目标解析成功前不会发送 RA。'),
-			row('网络接口', ifaceSelect, '目标 PS5 所在的 LAN 接口；必须具有 IPv6 链路本地地址。'),
-			row('PS5 固件', firmwareSelect, '仅列出支持完整越狱的版本；14.00 只有用户态漏洞，14.42 已修复，均不在列表中。'),
-			row('目标 IP', targetIpInput, '可选，IPv4。与 MAC 至少填写一个。'),
-			row('目标 MAC', targetMacInput, '可选，支持 AA:BB:CC:DD:EE:FF 或 AA-BB-CC-DD-EE-FF。两者同时填写时会通过 ARP 严格校验为同一台设备。'),
-			row('单次注入超时（秒）', timeoutInput, '范围 30–86400，默认 900。'),
-			row('负载启动前等待（秒）', payloadStartDelayInput, '范围 0–600，默认 20。破解成功后等待该时间再发送 ELF，给 PS5 用户登录并进入主界面留出时间；若 PS5 已开启“自动登录”，可设为 5 秒或更小。实际等待还会受下一项“最短累计启动时间”约束。若开机停在用户选择界面，请在此时间内在 PS5 上按 PS 键登录。等待期间可在状态栏点击“立即发送负载”跳过。'),
-			row('最短累计启动时间（秒）', payloadMinTotalInput, '范围 0–600，默认 11，0 表示关闭。从收到第一个 DHCPv6 Solicit 起计算，到发送第一个 ELF 为止至少等待该时间。上游加速破解后，固定等待可能来不及等 PS5 自动登录并进入主界面，导致 pldmgr 页面被系统切走；daemon 会读取上游输出的 Exploit time 并自动补足差额。'),
-			row('elfldr 等待（秒）', payloadWaitInput, '范围 1–600，默认 45。等待第一个 ELF 端口就绪。'),
-			row('负载间隔（秒）', payloadDelayInput, '范围 0–100，默认 2。相邻负载之间的等待。'),
-			row('IPv6 服务', pauseOdhcpdField, '开启后，注入期间会暂停 odhcpd 并在结束后自动恢复。若局域网仍在使用 IPv6，请注意该短暂影响。'),
-			row('待机监控', standbyField, '开启后持续检测目标 PS5 的 pldmgr（TCP 8084）和 elfldr（TCP 9021）：任一端口在线时只监控、不注入；端口都关闭且 PS5 在线时才注入。关闭后保持一次注入完成即自动关闭的行为。'),
-			row('详细日志', verboseField, null),
-			row('保存', E('div', {}, [
+			E('h3', {}, 'Configuration'),
+			E('div', { class: 'cbi-value-description' }, 'This plugin uses IPv6 link-local addresses and DHCPv6 injection without modifying the upstream network; no RA is sent until the target is resolved.'),
+			row('Network Interface', ifaceSelect, 'The LAN interface where the target PS5 resides; must have an IPv6 link-local address.'),
+			row('PS5 Firmware', firmwareSelect, 'Only versions supporting full jailbreak are listed; 14.00 only has a userland vulnerability and 14.42 is patched, so neither is in the list.'),
+			row('Target IP', targetIpInput, 'Optional, IPv4. Fill in at least one of IP or MAC.'),
+			row('Target MAC', targetMacInput, 'Optional; supports AA:BB:CC:DD:EE:FF or AA-BB-CC-DD-EE-FF. When both are filled, ARP strictly verifies they are the same device.'),
+			row('Single injection timeout (seconds)', timeoutInput, 'Range 30–86400, default 900.'),
+			row('Wait before payload start (seconds)', payloadStartDelayInput, 'Range 0–600, default 20. After a successful exploit, wait this long before sending ELF to give the PS5 user time to log in and reach the home screen; if the PS5 has "auto login" enabled, set it to 5 seconds or less. Actual wait is also constrained by the next item, "Minimum cumulative boot time". If boot stops at the user selection screen, press the PS button on the PS5 during this time to log in. During the wait you can click "Send payload now" in the status bar to skip.'),
+			row('Minimum cumulative boot time (seconds)', payloadMinTotalInput, 'Range 0–600, default 11; 0 means disabled. Counted from receipt of the first DHCPv6 Solicit until the first ELF is sent, wait at least this long. After upstream speedup of the exploit, a fixed wait may not be enough for the PS5 to auto-login and reach the home screen, causing the pldmgr page to be switched away by the system; the daemon reads the upstream "Exploit time" output and automatically tops up the difference.'),
+			row('elfldr wait (seconds)', payloadWaitInput, 'Range 1–600, default 45. Wait for the first ELF port to become ready.'),
+			row('Payload interval (seconds)', payloadDelayInput, 'Range 0–100, default 2. Wait between adjacent payloads.'),
+			row('IPv6 Service', pauseOdhcpdField, 'When enabled, odhcpd is paused during injection and automatically restored afterward. If the LAN still uses IPv6, be aware of this brief impact.'),
+			row('Standby Monitoring', standbyField, 'When enabled, continuously checks the target PS5\'s pldmgr (TCP 8084) and elfldr (TCP 9021): if either port is online, only monitor without injecting; inject only when both ports are closed and the PS5 is online. When disabled, keeps the behavior of auto-disabling after one injection completes.'),
+			row('Verbose Log', verboseField, null),
+			row('Save', E('div', {}, [
 				saveButton,
 				lockNote,
-				E('div', { class: 'cbi-value-description' }, '保存不会启动注入；点击上方开关才会启用。')
+				E('div', { class: 'cbi-value-description' }, 'Saving does not start injection; click the switch above to enable.')
 			]), null)
 		]);
 
 		const payloadSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, '负载管理'),
-			E('div', { class: 'cbi-value-description' }, '勾选的 ELF 会在破解成功后，按列表从上到下的顺序发送到 PS5 的 elfldr（TCP 9021）。本包已内置 pldmgr.elf 并默认勾选；1.4.2 起内置的是官方 v0.6.6 原版未压缩文件。Payload Manager 启动后会按其自启动设置自动执行。其他 ELF 按需勾选，新上传的文件会追加到列表末尾。'),
+			E('h3', {}, 'Payload Management'),
+			E('div', { class: 'cbi-value-description' }, 'Checked ELFs are sent to the PS5\'s elfldr (TCP 9021) in top-to-bottom order after a successful exploit. This package includes pldmgr.elf and checks it by default; since 1.4.2 the built-in one is the official v0.6.6 original uncompressed file. Payload Manager runs automatically per its autostart setting after launch. Check other ELFs as needed; newly uploaded files are appended to the end of the list.'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:8px;margin:8px 0'
 			}, [
@@ -1432,14 +1432,14 @@ return view.extend({
 		]);
 
 		const pluginVersionText = initialStatus.version
-			? '当前版本 v' + initialStatus.version + '。'
+			? 'Current version v' + initialStatus.version + '. '
 			: '';
 
 		const pluginUpdateSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, '插件更新'),
+			E('h3', {}, 'Plugin Update'),
 			E('div', { class: 'cbi-value-description' },
 				pluginVersionText +
-				'这里通过路由器上的 curl 检查本插件 GitHub Releases 的最新版本；结果会缓存 6 小时。发现新版本后可从发布页下载，并在系统 → 软件包中上传安装。'),
+				'Checks the latest version of this plugin\'s GitHub Releases via curl on the router; results are cached for 6 hours. When a new version is found, download it from the releases page and upload/install it in System → Software.'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px'
 			}, [
@@ -1450,9 +1450,9 @@ return view.extend({
 		]);
 
 		const upstreamUpdateSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, '上游 ps5-blu-point 更新'),
+			E('h3', {}, 'Upstream ps5-blu-point Update'),
 			E('div', { class: 'cbi-value-description' },
-				'本包同步上游 ps5-blu-point 的 main 分支代码。这里通过路由器上的 curl 检查 GitHub 上游最新提交，结果会缓存 6 小时。此处只做提示，不会直接在路由器上覆盖已适配的脚本；同步上游改动会随插件新版本发布。'),
+				'This package syncs the upstream ps5-blu-point main branch code. Checks the latest GitHub upstream commit via curl on the router; results are cached for 6 hours. This is informational only and will not overwrite adapted scripts on the router; upstream sync changes are released with new plugin versions.'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px'
 			}, [
@@ -1463,15 +1463,15 @@ return view.extend({
 					href: PLUGIN_RELEASES_URL,
 					target: '_blank',
 					rel: 'noopener'
-				}, '插件发布页')
+				}, 'Plugin releases page')
 			])
 		]);
 
 		const pldmgrUpdateSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, 'Payload Manager 更新'),
+			E('h3', {}, 'Payload Manager Update'),
 			E('div', { class: 'cbi-value-description' },
-				'本包内置 Payload Manager v' + PLDMGR_VERSION +
-				'（pldmgr.elf）。这里通过路由器的 curl 检查 GitHub 上的最新发布版本；结果会缓存 6 小时。发现新版本后可从发布页下载，或等待插件更新。'),
+				'This package includes Payload Manager v' + PLDMGR_VERSION +
+				' (pldmgr.elf). Checks the latest GitHub release via curl on the router; results are cached for 6 hours. When a new version is found, download it from the releases page or wait for a plugin update.'),
 			E('div', {
 				style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px'
 			}, [
@@ -1482,14 +1482,14 @@ return view.extend({
 		]);
 
 		const logSection = E('div', { class: 'cbi-section' }, [
-			E('h3', {}, '运行日志'),
-			E('div', { class: 'cbi-value-description' }, '每次启动会重写日志；仅显示最后 32KB，最新日志在最上方。'),
+			E('h3', {}, 'Run Log'),
+			E('div', { class: 'cbi-value-description' }, 'The log is rewritten on each start; only the last 32KB is shown, with the newest log at the top.'),
 			logEl
 		]);
 
 		const root = E('div', { class: 'cbi-map' }, [
 			E('h2', {}, 'PS5 Blu-Point'),
-			E('div', { class: 'cbi-map-descr' }, '通过 DHCPv6 注入 PS5 Blu-Point，支持端口待机监控，并在越狱成功后自动发送 ELF 负载；内置插件、上游 exploit 与 pldmgr 更新检测。'),
+			E('div', { class: 'cbi-map-descr' }, 'Injects PS5 Blu-Point via DHCPv6, supports port-based standby monitoring, and automatically sends ELF payloads after a successful jailbreak; includes update checks for the plugin, upstream exploit, and pldmgr.'),
 			statusSection,
 			configSection,
 			payloadSection,
@@ -1501,34 +1501,34 @@ return view.extend({
 				class: 'cbi-value-description',
 				style: 'margin-top:16px'
 			}, [
-				'插件版本 v' + (initialStatus.version || '未知') + '。',
+				'Plugin version v' + (initialStatus.version || 'unknown') + '.',
 				E('br', {}),
-				'项目源码：',
+				'Project source: ',
 				E('a', {
 					href: PROJECT_URL,
 					target: '_blank',
 					rel: 'noopener'
 				}, 'ssfly33/openwrt-ps5blu'),
 				E('br', {}),
-				'组件与上游：',
+				'Components and upstream: ',
 				E('a', {
 					href: PS5BLU_URL,
 					target: '_blank',
 					rel: 'noopener'
 				}, 'Gl0ttis/ps5-blu-point'),
-				'；ELF 加载协议：',
+				'; ELF loading protocol: ',
 				E('a', {
 					href: ELFLDR_URL,
 					target: '_blank',
 					rel: 'noopener'
 				}, 'ps5-payload-dev/elfldr'),
-				'；内置 ',
+				'; built-in ',
 				E('a', {
 					href: PLDMGR_URL,
 					target: '_blank',
 					rel: 'noopener'
 				}, 'Payload Manager'),
-				'（GPL-3.0）。'
+				' (GPL-3.0).'
 			])
 		]);
 
