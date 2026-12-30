@@ -11,7 +11,9 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 
 include $(INCLUDE_DIR)/package.mk
 
-# pldmgr.elf is a prebuilt PS5 payload. Keep it byte-for-byte identical to v0.5.2.
+# pldmgr.elf is a prebuilt PS5 payload. OpenWrt's packaging step runs RSTRIP
+# over the staged files by default, which silently strips this ELF. Keep the
+# bundled binary byte-for-byte identical to the official v0.5.2 release.
 STRIP:=:
 RSTRIP:=:
 
@@ -63,7 +65,7 @@ define Package/luci-app-ps5blu/install
 	if [ -f "$(PKG_BUILD_DIR)/etc/ps5-blu-point/payloads/pldmgr.elf" ]; then \
 		$(INSTALL_DATA) $(PKG_BUILD_DIR)/etc/ps5-blu-point/payloads/pldmgr.elf $(1)/etc/ps5-blu-point/payloads/pldmgr.elf; \
 	else \
-		echo "WARNING: pldmgr.elf not found in files/; skipping bundled payload" >&2; \
+		echo "WARNING: pldmgr.elf missing; skipping" >&2; \
 	fi
 
 	$(INSTALL_DIR) $(1)/usr/libexec/ps5blu
@@ -95,7 +97,11 @@ define Package/luci-app-ps5blu/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/share/licenses/luci-app-ps5blu/NOTICE $(1)/usr/share/licenses/luci-app-ps5blu/NOTICE
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/LICENSE $(1)/usr/share/licenses/luci-app-ps5blu/LICENSE
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/share/licenses/luci-app-ps5blu/pldmgr-LICENSE $(1)/usr/share/licenses/luci-app-ps5blu/pldmgr-LICENSE
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/share/licenses/luci-app-ps5blu/pldmgr-v0.5.2-source.tar.gz $(1)/usr/share/licenses/luci-app-ps5blu/pldmgr-v0.5.2-source.tar.gz
+	if [ -f "$(PKG_BUILD_DIR)/usr/share/licenses/luci-app-ps5blu/pldmgr-v0.5.2-source.tar.gz" ]; then \
+		$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/share/licenses/luci-app-ps5blu/pldmgr-v0.5.2-source.tar.gz $(1)/usr/share/licenses/luci-app-ps5blu/pldmgr-v0.5.2-source.tar.gz; \
+	else \
+		echo "WARNING: pldmgr-v0.5.2-source.tar.gz missing; skipping" >&2; \
+	fi
 endef
 
 define Package/luci-app-ps5blu/postinst
