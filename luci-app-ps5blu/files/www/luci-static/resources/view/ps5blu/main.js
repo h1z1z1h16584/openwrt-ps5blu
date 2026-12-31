@@ -87,6 +87,24 @@ const callPluginUpdate = rpc.declare({
 	reject: true
 });
 
+const callColdBootAck = rpc.declare({
+	object: 'luci.ps5blu',
+	method: 'cold_boot_ack',
+	reject: true
+});
+
+const callPreflight = rpc.declare({
+	object: 'luci.ps5blu',
+	method: 'preflight',
+	reject: true
+});
+
+const callDiagnostics = rpc.declare({
+	object: 'luci.ps5blu',
+	method: 'diagnostics',
+	reject: true
+});
+
 const callSave = rpc.declare({
 	object: 'luci.ps5blu',
 	method: 'save',
@@ -204,7 +222,7 @@ function readConfigFromUci() {
 		payload_wait: parseUciInt(values.payload_wait, 45),
 		payload_delay: parseUciInt(values.payload_delay, 2),
 		payload_start_delay: parseUciInt(values.payload_start_delay, 20),
-		    payload_min_total: parseUciInt(values.payload_min_total, 15),
+		payload_min_total: parseUciInt(values.payload_min_total, 15),
 		pause_odhcpd: toBool(values.pause_odhcpd, true),
 		standby: toBool(values.standby, true),
 		verbose: toBool(values.verbose, false)
@@ -324,6 +342,14 @@ return view.extend({
 		let payloadStartDelayInput = null;
 		let payloadMinTotalInput = null;
 		let payloadNowButton = null;
+        let coldBootButton = null;
+		let coldBootBusy = false;
+		let preflightButton = null;
+		let preflightResultEl = null;
+		let preflightBusy = false;
+		let diagnosticsButton = null;
+		let diagnosticsResultEl = null;
+		let diagnosticsBusy = false;
 		let pldmgrUpdateText = null;
 		let pldmgrUpdateButton = null;
 		let pldmgrUpdateLink = null;
@@ -557,6 +583,7 @@ return view.extend({
 			status = status || {};
 			running = !!status.running;
 			enabled = !!status.enabled;
+            const coldBoot = status.cold_boot || null;
 
 			if (logEl) {
 				const log = status.log || '';
@@ -608,6 +635,9 @@ return view.extend({
 				} else if (phase === 'preparing') {
 					label = 'Running · preparing';
 					color = '#2563eb';
+                } else if (phase === 'needs_cold_boot') {
+					label = 'Waiting for cold start';
+					color = '#c62828';
 				} else if (phase === 'starting') {
 					label = 'Starting';
 					color = '#2563eb';
@@ -680,6 +710,13 @@ return view.extend({
 			const waitingPayloads = running && state && state.phase === 'payload_wait';
 			payloadNowButton.style.display = waitingPayloads ? '' : 'none';
 			payloadNowButton.disabled = operationBusy;
+
+            const needsColdBoot = !!(coldBoot ||
+				(state && (state.needs_cold_boot || state.phase === 'needs_cold_boot')));
+			if (coldBootButton) {
+				coldBootButton.style.display = needsColdBoot ? '' : 'none';
+				coldBootButton.disabled = coldBootBusy || operationBusy;
+			}
 
 			updateControls();
 		}
@@ -805,6 +842,114 @@ return view.extend({
 			});
 		}
 
+        function onColdBootAck() {
+			if (coldBootBusy || operationBusy)
+				return;
+
+			coldBootBusy = true;
+			updateControls();
+
+			callColdBootAck().then(function(result) {
+				if (!result || !result.ok)
+					throw new Error(result && result.error ? result.error : 'Operation failed');
+
+				notify(result.had_marker
+					? 'PS5 restart confirmed; cold-start requirements have been cleared.'
+					: 'There are no pending cold-start requests.', 'info');
+
+				return callStatus().then(function(status) {
+					applyStatus(status);
+				});
+			}).catch(function(err) {
+				notify('Failed to clear cold-start requirements:' + errorMessage(err), 'error');
+			}).then(function() {
+				coldBootBusy = false;
+				updateControls();
+			});
+		}
+
+		function onPreflight() {
+			if (preflightBusy)
+				return;
+
+			preflightBusy = true;
+			preflightButton.disabled = true;
+			preflightResultEl.style.display = '';
+			preflightResultEl.textContent = 'Performing a pre-check (injection will not be initiated)…';
+
+			callPreflight().then(function(result) {
+				if (!result || typeof result !== 'object')
+					throw new Error('Pre-check returned an invalid result');
+
+				if (result.ok === false && result.error) {
+					preflightResultEl.textContent = 'Pre-check failed:' + result.error;
+					return;
+				}
+
+				const checks = Array.isArray(result.checks) ? result.checks : [];
+				const lines = [];
+
+				lines.push(result.ok
+					? 'Pre-check passed (check only; no injection performed)'
+					: 'Issues identified during pre-check (inspection only; no injection performed)');
+
+				checks.forEach(function(item) {
+					lines.push(
+						(item.ok ? '✓ ' : '✗ ') + item.name +
+						(item.detail ? '：' + item.detail : '') +
+						(item.hint ? '（' + item.hint + '）' : '')
+					);
+				});
+
+				preflightResultEl.textContent = lines.join('\n');
+			}).catch(function(err) {
+				preflightResultEl.textContent = 'Pre-check failed:' + errorMessage(err);
+			}).then(function() {
+				preflightBusy = false;
+				preflightButton.disabled = false;
+			});
+		}
+
+		function onDiagnostics() {
+			if (diagnosticsBusy)
+				return;
+
+			diagnosticsBusy = true;
+			diagnosticsButton.disabled = true;
+			diagnosticsResultEl.style.display = '';
+			diagnosticsResultEl.textContent = 'Generating diagnostic package…';
+
+			callDiagnostics().then(function(result) {
+				if (!result || !result.ok)
+					throw new Error(result && result.error ? result.error : 'Failed to generate diagnostic package');
+
+				const lines = [];
+				lines.push('Diagnostic package generated（' + Math.round((result.size || 0) / 1024) +
+					' KB，Anonymized MAC address）');
+				if (result.url)
+					lines.push('Download Link：' + window.location.origin + result.url);
+				else if (result.file)
+					lines.push('File location：' + result.file);
+				lines.push('');
+				lines.push(result.preview || '');
+				diagnosticsResultEl.textContent = lines.join('\n');
+
+				if (result.url) {
+					diagnosticsResultEl.appendChild(E('a', {
+						href: result.url,
+						target: '_blank',
+						rel: 'noopener',
+						style: 'display:inline-block;margin-top:4px'
+					}, 'Open the diagnostic package'));
+				}
+			}).catch(function(err) {
+				diagnosticsResultEl.textContent = 'Failed to generate diagnostic package：' + errorMessage(err);
+			}).then(function() {
+				diagnosticsBusy = false;
+				diagnosticsButton.disabled = false;
+			});
+		}
+
 		function refreshPldmgrUpdate(force) {
 			if (pldmgrUpdateBusy)
 				return Promise.resolve();
@@ -876,10 +1021,10 @@ return view.extend({
 				if (upstreamUpdateText) {
 					if (result.update_available) {
 						upstreamUpdateText.textContent = 'New upstream commit found ' + shortCommit(latest.commit) +
-							' (built-in ' + currentLabel + ')';
+							' (built-in ' + currentLabel + ',Upgrading requires a new version of the plugin)';
 						upstreamUpdateText.style.color = '#b45309';
 					} else {
-						upstreamUpdateText.textContent = 'Already latest (built-in ' + currentLabel + ')';
+						upstreamUpdateText.textContent = 'The snapshot has been verified to be consistent with the upstream main (' + currentLabel + ')';
 						upstreamUpdateText.style.color = '#2e7d32';
 					}
 
@@ -1110,6 +1255,13 @@ return view.extend({
 			style: 'display:none;margin-top:8px',
 			click: onPayloadNow
 		}, 'Send payload now');
+        coldBootButton = E('button', {
+			type: 'button',
+			id: 'ps5blu-cold-boot-button',
+			class: 'btn cbi-button cbi-button-action',
+			style: 'display:none;margin-top:8px',
+			click: onColdBootAck
+		}, 'PS5 has been restarted (clearing the cold-start requirement)');
 
 		const ifaceNames = interfaces.slice();
 		if (ifaceNames.indexOf(config.iface) < 0)
@@ -1347,6 +1499,29 @@ return view.extend({
 				'background:rgba(0,0,0,0.04);padding:8px;border-radius:4px;margin:0;font-size:90%'
 		}, '');
 
+        preflightButton = E('button', {
+			type: 'button',
+			id: 'ps5blu-preflight-button',
+			class: 'btn cbi-button cbi-button-action',
+			click: onPreflight
+		}, 'Pre-check (no injection)');
+		preflightResultEl = E('pre', {
+			id: 'ps5blu-preflight-result',
+			style: 'display:none;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;' +
+				'background:rgba(0,0,0,0.04);padding:8px;border-radius:4px;margin:6px 0 0;font-size:90%'
+		}, '');
+		diagnosticsButton = E('button', {
+			type: 'button',
+			id: 'ps5blu-diagnostics-button',
+			class: 'btn cbi-button cbi-button-action',
+			click: onDiagnostics
+		}, 'One-click diagnostic package');
+		diagnosticsResultEl = E('pre', {
+			id: 'ps5blu-diagnostics-result',
+			style: 'display:none;max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word;' +
+				'background:rgba(0,0,0,0.04);padding:8px;border-radius:4px;margin:6px 0 0;font-size:90%'
+		}, '');
+
 		const switchField = E('div', {}, [
 			E('label', {
 				style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
@@ -1363,6 +1538,7 @@ return view.extend({
 			statusTarget,
 			statusDetail,
 			payloadNowButton,
+            coldBootButton,
 			statusPayloadResults,
 			statusAutoDisable,
 			enabledWarning,
@@ -1486,7 +1662,19 @@ return view.extend({
 			E('div', { class: 'cbi-value-description' }, 'The log is rewritten on each start; only the last 32KB is shown, with the newest log at the top.'),
 			logEl
 		]);
-
+        const diagnosticsSection = E('div', { class: 'cbi-section' }, [
+			E('h3', {}, 'Diagnosis and Pre-screening'),
+			E('div', { class: 'cbi-value-description' },
+				'The pre-check only examines the operating environment and configuration; it does not initiate any injection. The one-click diagnostic package bundles information—including version, configuration, interfaces, neighbor tables, firewall settings, `odhcpd` status, target ports, and logs—into text files located under `/www` (with MAC addresses masked), making it easier to report issues.'),
+			E('div', {
+				style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px'
+			}, [
+				preflightButton,
+				diagnosticsButton
+			]),
+			preflightResultEl,
+			diagnosticsResultEl
+		]);
 		const root = E('div', { class: 'cbi-map' }, [
 			E('h2', {}, 'PS5 Blu-Point'),
 			E('div', { class: 'cbi-map-descr' }, 'Injects PS5 Blu-Point via DHCPv6, supports port-based standby monitoring, and automatically sends ELF payloads after a successful jailbreak; includes update checks for the plugin, upstream exploit, and pldmgr.'),
@@ -1496,6 +1684,7 @@ return view.extend({
 			pluginUpdateSection,
 			upstreamUpdateSection,
 			pldmgrUpdateSection,
+            diagnosticsSection,
 			logSection,
 			E('div', {
 				class: 'cbi-value-description',

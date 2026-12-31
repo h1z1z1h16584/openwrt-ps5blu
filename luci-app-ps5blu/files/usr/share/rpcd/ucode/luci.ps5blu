@@ -10,15 +10,16 @@ const PAYLOAD_DIR = '/etc/ps5-blu-point/payloads';
 const STATE_PATH = '/tmp/ps5blu/state.json';
 const PAYLOAD_NOW_PATH = '/tmp/ps5blu/payload_now';
 const LOG_PATH = '/tmp/ps5blu/run.log';
+const COLD_BOOT_MARKER_PATH = '/tmp/ps5blu/needs_cold_boot.json';
 const INIT_SCRIPT = '/etc/init.d/ps5blu';
 const LOG_TAIL = 32768;
 const PLDMGR_VERSION = '0.5.2';
 const PLDMGR_REPO_URL = 'https://github.com/itsPLK/ps5-payload-manager';
 const PLDMGR_UPDATE_CACHE = '/tmp/ps5blu-pldmgr-update.json';
 const PLDMGR_UPDATE_TTL = 21600;
-const PLUGIN_VERSION_FALLBACK = '1.4.5';
+const PLUGIN_VERSION_FALLBACK = '1.0.0';
 const PLUGIN_VERSION_PATH = '/usr/libexec/ps5blu/version';
-const PLUGIN_REPO_URL = 'https://github.com/ssfly33/openwrt-ps5blu';
+const PLUGIN_REPO_URL = 'https://github.com/h1z1z1h16584/openwrt-ps5blu';
 const PLUGIN_UPDATE_CACHE = '/tmp/ps5blu-plugin-update.json';
 const PLUGIN_UPDATE_TTL = 21600;
 const UPSTREAM_META_PATH = '/usr/libexec/ps5blu/upstream.json';
@@ -250,52 +251,52 @@ function validate_config(values, require_target) {
 	const payloads = as_list(values.payloads);
 
 	if (!valid_iface(iface))
-		return '网络接口无效';
+		return 'Invalid network interface';
 
 	if (!fs.stat('/sys/class/net/' + iface))
-		return '网络接口不存在：' + iface;
+		return 'Network interface does not exist: ' + iface;
 
 	if (!has_linklocal(iface))
-		return '接口 ' + iface + ' 没有 IPv6 链路本地地址，请先在该接口启用 IPv6';
+		return 'Interface ' + iface + ' has no IPv6 link-local address; please enable IPv6 on that interface first';
 
 	const firmwares = read_firmwares();
 
 	if (length(firmwares) == 0)
-		return '无法读取固件列表';
+		return 'Unable to read firmware list';
 
 	if (index(firmwares, firmware) < 0)
-		return '不支持的 PS5 固件版本：' + firmware;
+		return 'Unsupported PS5 firmware version: ' + firmware;
 
 	if ((require_target ?? true) && target_ip == '' && target_mac == '')
-		return '请填写目标 PS5 的 IP 或 MAC';
+		return 'Please fill in the target PS5 IP or MAC';
 
 	if (target_ip != '' && (!valid_ipv4(target_ip) || substr(target_ip, 0, 4) == '127.'))
-		return '目标 IP 无效';
+		return 'Invalid target IP';
 
 	if (target_mac != '' && !valid_mac(target_mac))
-		return '目标 MAC 无效';
+		return 'Invalid target MAC';
 
 	if (!valid_int_range(values.timeout ?? '900', 30, 86400))
-		return '注入超时必须是 30–86400 之间的整数';
+		return 'Injection timeout must be an integer between 30-86400';
 
 	if (!valid_int_range(values.payload_wait ?? '45', 1, 600))
-		return 'elfldr 等待时间必须是 1–600 之间的整数';
+		return 'elfldr wait time must be an integer between 1-600';
 
 	if (!valid_int_range(values.payload_delay ?? '2', 0, 100))
-		return '负载间隔必须是 0–100 之间的整数';
+		return 'Payload interval must be an integer between 0-100';
 
 	if (!valid_int_range(values.payload_start_delay ?? '20', 0, 600))
-		return '负载启动前等待必须是 0–600 之间的整数';
+		return 'Wait before starting payloads must be an integer between 0-600';
 
 	if (!valid_int_range(values.payload_min_total ?? '15', 0, 600))
-		return '最短累计启动时间必须是 0–600 之间的整数';
+		return 'Minimum total startup time must be an integer between 0-600';
 
 	for (let name in payloads) {
 		if (!valid_payload_name(name))
-			return '负载文件名无效：' + name;
+			return 'Invalid payload filename: ' + name;
 
 		if (!fs.stat(PAYLOAD_DIR + '/' + name))
-			return '负载文件不存在：' + name;
+			return 'Payload file does not exist: ' + name;
 	}
 
 	return null;
@@ -320,7 +321,7 @@ function save_config(request) {
 	};
 
 	if (daemon_running())
-		return { ok: false, error: '注入运行中，请先停止后再保存' };
+		return { ok: false, error: 'Injection is running; please stop it before saving' };
 
 	const error = validate_config(values, false);
 
@@ -335,7 +336,7 @@ function save_config(request) {
 	const existing = sections[SECTION] || {};
 
 	if (!sections[SECTION])
-		return { ok: false, error: 'UCI 配置节缺失：' + CONFIG + '.' + SECTION };
+		return { ok: false, error: 'UCI section missing: ' + CONFIG + '.' + SECTION };
 
 	uci.set(CONFIG, SECTION, 'iface', values.iface);
 	uci.set(CONFIG, SECTION, 'firmware', values.firmware);
@@ -359,7 +360,7 @@ function save_config(request) {
 	const committed = uci.commit(CONFIG);
 
 	if (!committed)
-		return { ok: false, error: '写入 UCI 配置失败' };
+		return { ok: false, error: 'Failed to write UCI configuration' };
 
 	return { ok: true };
 }
@@ -386,6 +387,7 @@ function status() {
 		running: daemon_running(),
 		enabled: is_true(values.enabled),
 		state: read_json(STATE_PATH),
+        cold_boot: read_json(COLD_BOOT_MARKER_PATH),
 		log: tail_file(LOG_PATH, LOG_TAIL)
 	};
 }
@@ -423,7 +425,7 @@ function start() {
 
 		return {
 			ok: false,
-			error: '启动服务失败' + (result.output != '' ? '：' + result.output : ''),
+			error: 'Failed to start service' + (result.output != '' ? ': ' + result.output : ''),
 
 			output: result.output
 		};
@@ -481,10 +483,10 @@ function delete_payload(request) {
 	const name = request.args?.name;
 
 	if (!valid_payload_name(name))
-		return { ok: false, error: '负载文件名无效' };
+		return { ok: false, error: 'Invalid payload filename' };
 
 	if (daemon_running())
-		return { ok: false, error: '请先停止注入，再删除负载' };
+		return { ok: false, error: 'Please stop injection before deleting payloads' };
 
 	const path = PAYLOAD_DIR + '/' + name;
 
@@ -516,17 +518,17 @@ function delete_payload(request) {
 
 function payload_now() {
 	if (!daemon_running())
-		return { ok: false, error: '注入未运行' };
+		return { ok: false, error: 'Injection is not running' };
 
 	const state = read_json(STATE_PATH) ?? {};
 
 	if (state.phase != 'payload_wait')
-		return { ok: false, error: '当前不在等待发送负载的阶段' };
+		return { ok: false, error: 'Not currently in the payload-wait phase' };
 
 	try {
 		fs.writefile(PAYLOAD_NOW_PATH, '1\n');
 	} catch (e) {
-		return { ok: false, error: '无法创建触发文件：' + e };
+		return { ok: false, error: 'Unable to create trigger file: ' + e };
 	}
 
 	return { ok: true };
@@ -556,7 +558,7 @@ function pldmgr_update(request) {
 			ok: false,
 			current: PLDMGR_VERSION,
 			repo: PLDMGR_REPO_URL,
-			error: '无法检查 pldmgr 更新，请确认路由器可以访问 GitHub。'
+			error: 'Unable to check pldmgr updates; please confirm the router can reach GitHub.'
 		};
 
 	const latest = parse_version(m[1]);
@@ -587,7 +589,7 @@ function fetch_plugin_release() {
 	const m = match(result.output ?? '', /\/releases\/tag\/(v?[0-9]+\.[0-9]+\.[0-9]+)/);
 
 	if (result.code != 0 || type(m) != 'array' || length(m) < 2 || !parse_version(m[1]))
-		return { ok: false, error: '无法检查插件更新，请确认路由器可以访问 GitHub。' };
+		return { ok: false, error: 'Unable to check plugin updates; please confirm the router can reach GitHub.' };
 
 	const latest = parse_version(m[1]);
 
@@ -637,7 +639,7 @@ function plugin_update(request) {
 	const latest_version = parse_version(remote.latest);
 
 	if (!current_version)
-		return { ok: false, current: current, error: '插件版本号格式无效：' + current };
+		return { ok: false, current: current, error: 'Invalid plugin version format: ' + current };
 
 	return {
 		ok: true,
@@ -663,7 +665,7 @@ function fetch_upstream_commit() {
 
 		return {
 			ok: false,
-			error: '无法访问 GitHub：' + (output != '' ? substr(output, 0, 200) : 'curl 失败')
+			error: 'Unable to reach GitHub: ' + (output != '' ? substr(output, 0, 200) : 'curl failed')
 		};
 	}
 
@@ -676,11 +678,11 @@ function fetch_upstream_commit() {
 	}
 
 	if (type(data) != 'object') {
-		return { ok: false, error: 'GitHub 返回的数据无法解析' };
+		return { ok: false, error: 'Unable to parse data returned by GitHub' };
 	}
 
 	if (type(data.sha) != 'string' || data.sha == '') {
-		const message = type(data.message) == 'string' ? data.message : 'GitHub 未返回 main 提交';
+		const message = type(data.message) == 'string' ? data.message : 'GitHub did not return a main commit';
 
 		return { ok: false, error: message };
 	}
@@ -708,7 +710,7 @@ function upstream_update(request) {
 	const meta = read_json(UPSTREAM_META_PATH);
 
 	if (type(meta) != 'object' || type(meta.commit) != 'string' || meta.commit == '')
-		return { ok: false, error: '缺少内置上游版本信息 upstream.json' };
+		return { ok: false, error: 'Missing bundled upstream version info upstream.json' };
 
 	let remote = null;
 
@@ -753,6 +755,56 @@ function upstream_update(request) {
 		checked_at: time()
 	};
 }
+
+function cold_boot_ack() {
+	const had_marker = fs.stat(COLD_BOOT_MARKER_PATH) != null;
+
+	if (had_marker)
+		fs.unlink(COLD_BOOT_MARKER_PATH);
+
+	return { ok: true, had_marker: had_marker };
+}
+
+function preflight() {
+	const result = run_command('python3 -B /usr/libexec/ps5blu/daemon.py --preflight');
+	let data = null;
+
+	try {
+		data = json(result.output);
+	} catch (e) {
+		data = null;
+	}
+
+	if (type(data) != 'object' || type(data.checks) != 'array')
+		return {
+			ok: false,
+			error: 'Pre-check script execution failed' + (result.output != '' ? '：' + substr(result.output, 0, 300) : ''),
+			output: result.output
+		};
+
+	return data;
+}
+
+function diagnostics() {
+	const result = run_command('python3 -B /usr/libexec/ps5blu/daemon.py --diagnostics');
+	let data = null;
+
+	try {
+		data = json(result.output);
+	} catch (e) {
+		data = null;
+	}
+
+	if (type(data) != 'object')
+		return {
+			ok: false,
+			error: 'Diagnostic script execution failed' + (result.output != '' ? '：' + substr(result.output, 0, 300) : ''),
+			output: result.output
+		};
+
+	return data;
+}
+
 
 const methods = {
 	status: {
@@ -809,6 +861,15 @@ const methods = {
 	plugin_update: {
 		args: { force: '0' },
 		call: plugin_update
+    },
+	cold_boot_ack: {
+		call: cold_boot_ack
+	},
+	preflight: {
+		call: preflight
+	},
+	diagnostics: {
+		call: diagnostics
 	}
 };
 
