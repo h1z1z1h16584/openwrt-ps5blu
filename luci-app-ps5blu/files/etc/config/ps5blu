@@ -2,7 +2,7 @@
 config ps5blu 'main'
 	option enabled '0'
 	option iface 'br-lan'
-	option firmware '13.20'
+	option firmware '11.40'
 	option timeout '900'
 	option payload_wait '45'
 	option payload_delay '2'

@@ -896,8 +896,8 @@ return view.extend({
 				checks.forEach(function(item) {
 					lines.push(
 						(item.ok ? '✓ ' : '✗ ') + item.name +
-						(item.detail ? '：' + item.detail : '') +
-						(item.hint ? '（' + item.hint + '）' : '')
+						(item.detail ? ': ' + item.detail : '') +
+						(item.hint ? ' (' + item.hint + ')' : '')
 					);
 				});
 
@@ -924,12 +924,12 @@ return view.extend({
 					throw new Error(result && result.error ? result.error : 'Failed to generate diagnostic package');
 
 				const lines = [];
-				lines.push('Diagnostic package generated（' + Math.round((result.size || 0) / 1024) +
-					' KB，Anonymized MAC address）');
+				lines.push('Diagnostic package generated (' + Math.round((result.size || 0) / 1024) +
+					' KB, Anonymized MAC address)');
 				if (result.url)
-					lines.push('Download Link：' + window.location.origin + result.url);
+					lines.push('Download Link: ' + window.location.origin + result.url);
 				else if (result.file)
-					lines.push('File location：' + result.file);
+					lines.push('File location: ' + result.file);
 				lines.push('');
 				lines.push(result.preview || '');
 				diagnosticsResultEl.textContent = lines.join('\n');
@@ -943,7 +943,7 @@ return view.extend({
 					}, 'Open the diagnostic package'));
 				}
 			}).catch(function(err) {
-				diagnosticsResultEl.textContent = 'Failed to generate diagnostic package：' + errorMessage(err);
+				diagnosticsResultEl.textContent = 'Failed to generate diagnostic package: ' + errorMessage(err);
 			}).then(function() {
 				diagnosticsBusy = false;
 				diagnosticsButton.disabled = false;

@@ -778,7 +778,7 @@ function preflight() {
 	if (type(data) != 'object' || type(data.checks) != 'array')
 		return {
 			ok: false,
-			error: 'Pre-check script execution failed' + (result.output != '' ? '：' + substr(result.output, 0, 300) : ''),
+			error: 'Pre-check script execution failed' + (result.output != '' ? ': ' + substr(result.output, 0, 300) : ''),
 			output: result.output
 		};
 
@@ -798,7 +798,7 @@ function diagnostics() {
 	if (type(data) != 'object')
 		return {
 			ok: false,
-			error: 'Diagnostic script execution failed' + (result.output != '' ? '：' + substr(result.output, 0, 300) : ''),
+			error: 'Diagnostic script execution failed' + (result.output != '' ? ': ' + substr(result.output, 0, 300) : ''),
 			output: result.output
 		};
 
