@@ -56,6 +56,36 @@ STANDBY_POLL_INTERVAL = 5.0
 STANDBY_FAILURE_COOLDOWN = 15.0
 STANDBY_SUCCESS_COOLDOWN = 15.0
 PORT_PROBE_TIMEOUT = 0.8
+# A console waking from rest mode answers ARP/ICMP and DDP before the system
+# UI, DHCPv6 client and payload ports are ready.  Injecting during that window
+# made the exploit retry ASLR for ~66s and could freeze the console, and a
+# resumed console may bring pldmgr/elfldr back a few seconds after wake.  After
+# a standby -> awake transition wait this long, re-checking ports and DDP every
+# WAKE_SETTLE_POLL seconds, before injecting.  The wait also counts toward
+# payload_min_total, so the post-exploit payload wait is not added on top.
+WAKE_SETTLE_SECONDS = 10.0
+WAKE_SETTLE_POLL = 2.0
+WAIT_TARGET_LOG_INTERVAL = 60.0
+# PS5 device-discovery protocol (DDP, UDP 9302).  A console in rest mode with
+# "Stay Connected to the Internet" enabled still answers ARP/ICMP while its
+# payload ports are closed; injecting it is what froze the PS5 in issue #2.
+# A plain SRCH gets "HTTP/1.1 620 Server Standby" from such a console, which
+# lets the standby loop tell "rest mode" apart from "awake, not yet exploited".
+# The probe is read-only and never wakes the console (WAKEUP needs the Remote
+# Play user-credential and is not used here).
+DDP_PORT = 9302
+DDP_PROBE_TIMEOUT = 1.0
+DDP_PROBE_RETRIES = 2
+DDP_SRCH_PACKET = (
+    b"SRCH * HTTP/1.1\n"
+    b"device-discovery-protocol-version:00030010\n\x00"
+)
+DDP_STATE_TEXT = {
+    "awake": "awake",
+    "standby": "standby",
+    "not_ready": "not_ready",
+    "unknown": "unknown",
+}
 WAIT_TARGET_LOG_INTERVAL = 60.0
 # Failure handling: early failures (Solicit/ASLR/GOT leak) may be retried a
 # couple of times quickly; once the Relapse kernel stage has been reached a
@@ -399,7 +429,8 @@ def ubus_call(method, payload):
 UCI_MAIN_KEYS = (
     "iface", "firmware", "target_ip", "target_mac", "timeout",
     "payload_wait", "payload_delay", "payload_start_delay",
-    "payload_min_total", "pause_odhcpd", "standby", "verbose", "payloads",
+    "payload_min_total", "pause_odhcpd", "standby", "ddp_gate",
+    "verbose", "payloads",
 )
 
 
@@ -512,6 +543,7 @@ def _build_config(main):
         "payload_min_total": integer("payload_min_total", 15, 0, 600),
         "pause_odhcpd": boolean("pause_odhcpd", True),
         "standby": boolean("standby", True),
+        "ddp_gate": boolean("ddp_gate", False),
         "verbose": boolean("verbose", False),
         "payloads": payloads,
     }
@@ -804,6 +836,54 @@ def probe_standby_ports(ip):
     if not pldmgr_open:
         elfldr_open = probe_tcp_port(ip, ELFLOADER_PORT)
     return pldmgr_open, elfldr_open
+
+def probe_ddp_status(ip, port=DDP_PORT, timeout=DDP_PROBE_TIMEOUT,
+                     retries=DDP_PROBE_RETRIES):
+    """Query the PS5 device-discovery protocol (DDP, UDP 9302).
+    Returns {"state", "code", "detail"} where state is one of:
+      "awake"     HTTP 200 Ok -- the console is up and reachable;
+      "standby"   HTTP 620 Server Standby -- rest mode while still on the
+                  network (the state that must never be injected);
+      "not_ready" a short non-HTTP reply, e.g. the 3-byte 70 d8 13 sent when
+                  the console sits on the "not turned off properly" screen;
+      "unknown"   no reply or an unrecognised reply.
+    """
+    sock = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(timeout)
+        sock.connect((ip, port))
+        for _attempt in range(max(1, retries)):
+            try:
+                sock.send(DDP_SRCH_PACKET)
+                data = sock.recv(2048)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            text = data.decode("utf-8", "replace")
+            match = re.search(r"HTTP/1\.[01]\s+(\d{3})", text)
+            code = int(match.group(1)) if match else None
+            if code == 200:
+                return {"state": "awake", "code": 200, "detail": "HTTP 200 Ok"}
+            if code == 620:
+                return {"state": "standby", "code": 620,
+                        "detail": "HTTP 620 Server Standby"}
+            if code is None and len(data) <= 8:
+                return {"state": "not_ready", "code": None,
+                        "detail": ""
+                        % data.hex()}
+            first = (text.strip().splitlines() or ["Unparseable DDP response"])[0]
+            return {"state": "unknown", "code": code, "detail": first[:120]}
+    except OSError:
+        pass
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+    return {"state": "unknown", "code": None, "detail": "No response (timed out)"}
 
 
 def wait_for_target(cfg):
@@ -1330,17 +1410,23 @@ def send_payloads(cfg, target, keep_armed=False):
     return results, "partial", "Some payloads were not sent." + suffix
 
 
-def compute_payload_wait_seconds(cfg, exploit_elapsed=None):
-    """Return the post-exploit wait, honoring the minimum total startup time."""
+def compute_payload_wait_seconds(cfg, exploit_elapsed=None, pre_elapsed=0.0):
+    """Return the post-exploit wait, honoring the minimum total startup time.
+    pre_elapsed is time the console was already given before this injection
+    (the rest-mode wake settle window).  It counts toward payload_min_total so
+    the settle wait and the payload wait are not added on top of each other.
+    """
     configured = max(0.0, float(cfg.get("payload_start_delay", 0) or 0))
     minimum_total = max(0.0, float(cfg.get("payload_min_total", 0) or 0))
     if minimum_total <= 0:
         return configured
-    elapsed = max(0.0, float(exploit_elapsed or 0.0))
+    elapsed = max(0.0, float(exploit_elapsed or 0.0)) + max(
+        0.0, float(pre_elapsed or 0.0)
+    )
     return max(configured, minimum_total - elapsed)
 
 
-def wait_before_payloads(cfg, exploit_elapsed=None):
+def wait_before_payloads(cfg, exploit_elapsed=None, pre_elapsed=0.0):
     """Give the PS5 user time to log in before an ELF can start its autoload.
 
     PLDMGR starts its autoload sequence as soon as it is launched.  On a cold
@@ -1349,7 +1435,7 @@ def wait_before_payloads(cfg, exploit_elapsed=None):
     early.  Wait a configurable amount of time; the LuCI page can trigger the
     wait to end immediately.  Returns False when the service was stopped.
     """
-    delay = compute_payload_wait_seconds(cfg, exploit_elapsed)
+    delay = compute_payload_wait_seconds(cfg, exploit_elapsed, pre_elapsed)
     if delay <= 0:
         return True
 
@@ -1364,6 +1450,8 @@ def wait_before_payloads(cfg, exploit_elapsed=None):
         timing = "exploit duration unknown"
     else:
         timing = "exploit took %.1f seconds" % exploit_elapsed
+    if pre_elapsed and pre_elapsed > 0:
+        timing += " + Waiting %.0f seconds to wake from standby" % pre_elapsed
     log.info(
         "Waiting %.1f seconds before starting payloads (%s; minimum total startup time %.0f seconds). "
         "Please log in on the PS5 first; you can also click \"Send Payload Now\" in LuCI.",
@@ -1424,6 +1512,9 @@ def run_standby(cfg):
     early_failures = 0
     cold_boot_pending = False
     seen_offline = False
+    standby_seen = False
+    wake_settle_until = 0.0
+    wake_settle_elapsed = 0.0
     cold_boot_offline_logged = False
 
     def show(phase, message, **fields):
@@ -1505,6 +1596,8 @@ def run_standby(cfg):
 
         if target is None:
             show("waiting_target", "Standby monitoring: waiting for target PS5 to come online...")
+            wake_settle_until = 0.0
+            wake_settle_elapsed = 0.0
             try:
                 target = wait_for_target(cfg)
             except StopRequested:
@@ -1536,15 +1629,69 @@ def run_standby(cfg):
                 else "elfldr port %d" % ELFLOADER_PORT
             )
             show("standby", "Standby monitoring: %s online, pausing injection" % port_text)
+            wake_settle_until = 0.0
+            wake_settle_elapsed = 0.0
             interruptible_sleep(STANDBY_POLL_INTERVAL)
             continue
 
         if not ping_host(target["ip"]):
             show("waiting_target", "Standby monitoring: waiting for target PS5 to come online...")
+            wake_settle_until = 0.0
+            wake_settle_elapsed = 0.0
             interruptible_sleep(2.0)
             continue
-
+        # Rest-mode gate (issue #2), opt-in via ddp_gate.  A console in rest
+        # mode with "Stay Connected to the Internet" enabled answers ARP/ICMP
+        # with its ports closed, so ping alone cannot tell it from a
+        # booted-but-unexploited PS5.  DDP can: 620 Server Standby (or a
+        # not-ready reply) means the console must not be injected.  "awake"
+        # proceeds, and "unknown" (DDP/Remote Play unavailable) keeps the
+        # legacy port/ping behaviour so a disabled discovery service never
+        # blocks normal use.  When ddp_gate is off the probe is skipped
+        # entirely and the original fast port/ping path is used.
+        if cfg.get("ddp_gate"):
+            ddp = probe_ddp_status(target["ip"])
+        else:
+            ddp = {"state": "disabled", "detail": "DDP standby detection not enabled"}
+        if ddp["state"] in ("standby", "not_ready"):
+            standby_seen = True
+            wake_settle_until = 0.0
+            wake_settle_elapsed = 0.0
+            show(
+                "standby",
+                "Standby monitoring: PS5 is in %s (DDP %s), injection paused"
+                % (DDP_STATE_TEXT[ddp["state"]], ddp["detail"]),
+            )
+            interruptible_sleep(STANDBY_POLL_INTERVAL)
+            continue
+        
         now = time.monotonic()
+        if standby_seen:
+            # PS5 just left rest mode.  Wait for the system to settle and
+            # re-check pldmgr/elfldr + DDP on every loop iteration (ports open
+            # or DDP back to 620/not_ready keeps it in standby); only inject
+            # once the settle window has passed with both ports still closed.
+            if wake_settle_until <= 0.0:
+                wake_settle_until = now + WAKE_SETTLE_SECONDS
+                log.info(
+                    "Standby monitoring: PS5 has awakened from standby; waiting %.0f seconds for the system to become ready, then re-checking ports/DDP.",
+                    WAKE_SETTLE_SECONDS,
+                )
+            if now < wake_settle_until:
+                remaining = int(wake_settle_until - now + 0.999)
+                show(
+                    "standby",
+                    "Standby monitoring: PS5 has awakened from standby; waiting for the system to be ready (%d seconds remaining),"
+                    "Once ready, re-check the ports before deciding whether to proceed with the injection..." % remaining,
+                )
+                interruptible_sleep(
+                    min(WAKE_SETTLE_POLL, max(0.5, wake_settle_until - now))
+                )
+                continue
+            standby_seen = False
+            wake_settle_until = 0.0
+            wake_settle_elapsed = WAKE_SETTLE_SECONDS
+            log.info("Standby monitoring: After a stable wait for standby to end, the port is still not listening; injection begins.")
         if now < next_inject:
             interruptible_sleep(min(1.0, max(0.0, next_inject - now)))
             continue
@@ -1624,6 +1771,8 @@ def run_standby(cfg):
 
         log.info("Standby monitoring: injection succeeded")
         early_failures = 0
+        settle_elapsed = wake_settle_elapsed
+        wake_settle_elapsed = 0.0
         if STOP.is_set():
             finalize(
                 "stopped", "stopped",
@@ -1633,7 +1782,9 @@ def run_standby(cfg):
             return 0
 
         if cfg["payloads"]:
-            if not wait_before_payloads(cfg, result.get("exploit_elapsed")):
+            if not wait_before_payloads(
+                cfg, result.get("exploit_elapsed"), settle_elapsed
+            ):
                 finalize(
                     "stopped", "stopped",
                     "Manually stopped (during payload wait phase).",
@@ -1689,12 +1840,13 @@ def run_daemon(cfg):
     log.info(
         "Config: iface=%s firmware=%s target_ip=%s target_mac=%s payloads=%s "
         "timeout=%s payload_start_delay=%s payload_min_total=%s "
-        "pause_odhcpd=%s standby=%s",
+        "pause_odhcpd=%s standby=%s ddp_gate=%s",
         cfg["iface"], cfg["firmware"], cfg["target_ip"] or "(auto)",
         cfg["target_mac"] or "(auto)", ", ".join(cfg["payloads"]) or "(none)",
         cfg["timeout"], cfg["payload_start_delay"], cfg["payload_min_total"],
         "yes" if cfg["pause_odhcpd"] else "no",
         "yes" if cfg["standby"] else "no",
+        "yes" if cfg["ddp_gate"] else "no",
     )
 
     if cfg["standby"]:
@@ -1879,9 +2031,10 @@ def run_preflight():
         validate_config(cfg)
         _preflight_add(
             checks, "UCI config", True,
-            "iface=%s firmware=%s target_ip=%s target_mac=%s standby=%s"
+            "iface=%s firmware=%s target_ip=%s target_mac=%s standby=%s ddp_gate=%s"
             % (cfg["iface"], cfg["firmware"], cfg["target_ip"] or "(auto)",
-               cfg["target_mac"] or "(auto)", "yes" if cfg["standby"] else "no"),
+                cfg["target_mac"] or "(自动)", "yes" if cfg["standby"] else "no",
+               "yes" if cfg["ddp_gate"] else "no"),
         )
     except ConfigError as exc:
         _preflight_add(checks, "UCI config", False, str(exc), "Fix the configuration on the page and try again")
@@ -1955,6 +2108,34 @@ def run_preflight():
                        "open" if elfldr_open else "closed",
                        " (PS5 already jailbroken, standby mode will pause injection)" if busy else ""),
                 )
+                if cfg["ddp_gate"]:
+                    ddp = probe_ddp_status(target["ip"])
+                    ddp_ok = ddp["state"] in ("awake", "unknown")
+                    if ddp["state"] == "standby":
+                        ddp_hint = (
+                            "The PS5 is in standby mode (it will still respond to pings while maintaining a network connection);"
+                            "The injection process will pause during standby monitoring and will automatically resume upon power-on."
+                        )
+                    elif ddp["state"] == "not_ready":
+                        ddp_hint = "PS5 is not ready (it may be stuck on the Last power off not properly screen). Please troubleshoot on your PS5 and restart it."
+                    elif ddp["state"] == "unknown":
+                        ddp_hint = (
+                            "No DDP response: The device may be powered off, in standby mode and not maintaining a network connection, or the DDP service may be unavailable."
+                            "Standby monitoring will continue to use the same port."
+                        )
+                    else:
+                        ddp_hint = ""
+                    _preflight_add(
+                        checks, "DDP Status (UDP %d)" % DDP_PORT, ddp_ok,
+                        "%s · %s" % (DDP_STATE_TEXT[ddp["state"]], ddp["detail"]),
+                        ddp_hint,
+                    )
+                else:
+                    _preflight_add(
+                        checks, "DDP Standby Detection (UDP %d)" % DDP_PORT, True,
+                        "Disabled (follows legacy behavior; does not probe for DDP)",
+                        "It is recommended to enable *Keep Network Connected* on the PS5 to prevent accidental injection while the device is in standby mode.",
+                    )
         marker = read_cold_boot_marker()
         _preflight_add(
             checks, "Cold-boot requirement", marker is None,
@@ -2068,6 +2249,13 @@ def run_diagnostics():
                 "pldmgr=%d %s, elfldr=%d %s"
                 % (PLDMGR_PORT, "open" if pldmgr_open else "closed",
                    ELFLOADER_PORT, "open" if elfldr_open else "closed"),
+            )
+            ddp = probe_ddp_status(target["ip"])
+            section(
+                "DDP Status (UDP %d)" % DDP_PORT,
+                "%s · %s%s"
+                % (DDP_STATE_TEXT[ddp["state"]], ddp["detail"],
+                   "" if cfg.get("ddp_gate") else "（DDP standby detection is not enabled）"),
             )
         elif target is None:
             section("Target resolution", "target not found")
