@@ -111,7 +111,7 @@ const callSave = rpc.declare({
 	params: [
 		'iface', 'firmware', 'target_ip', 'target_mac', 'timeout',
 		'payload_wait', 'payload_delay', 'payload_start_delay', 'payload_min_total', 'pause_odhcpd',
-		'standby', 'verbose', 'payloads'
+		'standby', 'ddp_gate', 'verbose', 'payloads'
 	],
 	reject: true
 });
@@ -225,6 +225,7 @@ function readConfigFromUci() {
 		payload_min_total: parseUciInt(values.payload_min_total, 15),
 		pause_odhcpd: toBool(values.pause_odhcpd, true),
 		standby: toBool(values.standby, true),
+		ddp_gate: toBool(values.ddp_gate, false),
 		verbose: toBool(values.verbose, false)
 	};
 }
@@ -364,6 +365,7 @@ return view.extend({
 		let pluginUpdateBusy = false;
 		let pauseOdhcpdInput = null;
 		let standbyInput = null;
+		let ddpGateInput = null;
 		let verboseInput = null;
 		const configControls = [];
 
@@ -459,6 +461,7 @@ return view.extend({
 				String(config.payload_min_total),
 				config.pause_odhcpd ? '1' : '0',
 				config.standby ? '1' : '0',
+				config.ddp_gate ? '1' : '0',
 				config.verbose ? '1' : '0',
 				selectedPayloadNames()
 			).then(function(result) {
@@ -1399,6 +1402,16 @@ return view.extend({
 		standbyInput.checked = !!config.standby;
 		configControls.push(standbyInput);
 
+		ddpGateInput = E('input', {
+			type: 'checkbox',
+			class: 'cbi-input-checkbox',
+			change: function(ev) {
+				config.ddp_gate = ev.target.checked;
+			}
+		});
+		ddpGateInput.checked = !!config.ddp_gate;
+		configControls.push(ddpGateInput);
+		
 		verboseInput = E('input', {
 			type: 'checkbox',
 			class: 'cbi-input-checkbox',
@@ -1559,6 +1572,13 @@ return view.extend({
 			E('span', {}, 'Pause injection and enter standby when pldmgr / elfldr ports are detected')
 		]);
 
+		const ddpGateField = E('label', {
+			style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
+		}, [
+			ddpGateInput,
+			E('span', {}, 'Enabled (required only when "Keep Network Connected" is enabled on PS5)')
+		]);
+		
 		const verboseField = E('label', {
 			style: 'display:inline-flex;align-items:center;gap:6px;cursor:pointer'
 		}, [
@@ -1569,6 +1589,7 @@ return view.extend({
 		const statusSection = E('div', { class: 'cbi-section' }, [
 			E('h3', {}, 'Run Status'),
 			row('Enable Injection', switchField, null),
+			row('DDP standby detection', ddpGateField, 'Disabled by default. When enabled, the tool uses DDP (UDP 9302) to perform a read-only check of the console standby status. If the console is in standby (620 Server Standby) or not yet ready, the injection process is paused. Upon waking from standby, the tool waits approximately 10 seconds for the system to become ready and re-verifies the port before proceeding with the injection. This feature should only be enabled if "Stay Connected to the Internet" is turned on for the PS5 (ensure that "Enable Turning On PS5 from Network" is also enabled in the PS5 settings). If "Stay Connected to the Internet" is disabled, the console goes offline when in standby; in this case, keep this feature disabled (the tool will rely solely on port status and ping, allowing for the fastest possible injection).'),
 			row('Current Status', statusField, null)
 		]);
 
@@ -1585,7 +1606,7 @@ return view.extend({
 			row('elfldr wait (seconds)', payloadWaitInput, 'Range 1–600, default 45. Wait for the first ELF port to become ready.'),
 			row('Payload interval (seconds)', payloadDelayInput, 'Range 0–100, default 2. Wait between adjacent payloads.'),
 			row('IPv6 Service', pauseOdhcpdField, 'When enabled, odhcpd is paused during injection and automatically restored afterward. If the LAN still uses IPv6, be aware of this brief impact.'),
-			row('Standby Monitoring', standbyField, 'When enabled, continuously checks the target PS5\'s pldmgr (TCP 8084) and elfldr (TCP 9021): if either port is online, only monitor without injecting; inject only when both ports are closed and the PS5 is online. When disabled, keeps the behavior of auto-disabling after one injection completes.'),
+			row('Standby Monitoring', standbyField, 'When enabled, continuously checks the target PS5\'s pldmgr (TCP 8084) and elfldr (TCP 9021): When any port is online, only monitor and do not inject; inject only when all ports are closed and PS5 is online. After closing, automatically close after one injection is completed.'),
 			row('Verbose Log', verboseField, null),
 			row('Save', E('div', {}, [
 				saveButton,
